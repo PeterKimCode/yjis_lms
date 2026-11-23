@@ -26,7 +26,8 @@ import {
   removeAssignmentAttachment,
 } from "@/modules/assignments/actions"
 import { initialAssignmentActionState } from "@/modules/assignments/action-state"
-import { getSubmissionStatus } from "@/modules/assignments/status"
+import type { AssignmentPolicyValue } from "@/modules/policies/types"
+import { getSubmissionStatus, submissionBlockReason } from "@/modules/assignments/status"
 import {
   EmptyState,
   SimpleTable,
@@ -63,14 +64,14 @@ type AssignmentSubmissionValue = {
 export function AssignmentPanel({
   assignments,
   classSectionId,
-  defaultAcceptsLate,
+  policy,
   mode,
   now,
   userId,
 }: {
   assignments: AssignmentPanelValue[]
   classSectionId: string
-  defaultAcceptsLate: boolean
+  policy: AssignmentPolicyValue
   mode: "instructor" | "student"
   now: string
   userId: string
@@ -87,7 +88,7 @@ export function AssignmentPanel({
           >
             <AssignmentForm
               classSectionId={classSectionId}
-              defaultAcceptsLate={defaultAcceptsLate}
+              defaultAcceptsLate={policy.allowLateSubmissionDefault}
             />
           </FormDialog>
         </>
@@ -96,7 +97,7 @@ export function AssignmentPanel({
         <InstructorAssignmentList
           assignments={assignments}
           classSectionId={classSectionId}
-          defaultAcceptsLate={defaultAcceptsLate}
+          policy={policy}
         />
       ) : (
         <SimpleTable
@@ -194,6 +195,7 @@ export function AssignmentPanel({
                         assignment={assignment}
                         now={now}
                         submission={ownSubmission}
+                        policy={policy}
                       />
                     </div>
                   </FormDialog>
@@ -210,11 +212,11 @@ export function AssignmentPanel({
 function InstructorAssignmentList({
   assignments,
   classSectionId,
-  defaultAcceptsLate,
+  policy,
 }: {
   assignments: AssignmentPanelValue[]
   classSectionId: string
-  defaultAcceptsLate: boolean
+  policy: AssignmentPolicyValue
 }) {
   if (!assignments.length) {
     return <EmptyState>No assignments yet.</EmptyState>
@@ -238,10 +240,10 @@ function InstructorAssignmentList({
             </header>
             <div className="mt-2 flex flex-wrap items-start gap-2">
               <FormDialog title={`Edit assignment: ${assignment.title}`} trigger="Edit assignment" variant="outline">
-                <AssignmentForm assignment={assignment} classSectionId={classSectionId} defaultAcceptsLate={defaultAcceptsLate} />
+                <AssignmentForm assignment={assignment} classSectionId={classSectionId} defaultAcceptsLate={policy.allowLateSubmissionDefault} />
               </FormDialog>
               <FormDialog title={`Review submissions: ${assignment.title}`} trigger="Review / Grade" variant="outline">
-                <SubmissionReview assignment={assignment} />
+                <SubmissionReview assignment={assignment} latePenalty={policy.latePenaltyPercent} />
               </FormDialog>
               {assignment.attachments.length ? (
                 <FormDialog title={`Attachments: ${assignment.title}`} trigger={`Attachments · ${assignment.attachments.length}`} variant="outline">
@@ -362,22 +364,34 @@ function SubmissionForm({
   assignment,
   now,
   submission,
+  policy,
 }: {
   assignment: AssignmentPanelValue
   now: string
   submission?: AssignmentSubmissionValue
+  policy: AssignmentPolicyValue
 }) {
-  const [state, formAction, pending] = useActionState(
-    submitAssignment,
-    initialAssignmentActionState
-  )
-  const isClosed =
-    assignment.dueAt &&
-    new Date(assignment.dueAt).getTime() < new Date(now).getTime() &&
-    !assignment.acceptsLate
+  const [content, setContent] = useState(submission?.content ?? "")
+  const [attachment, setAttachment] = useState<File | null>(null)
+  const attachmentInput = useRef<HTMLInputElement>(null)
+  const [state, formAction, pending] = useActionState(async (previous: Parameters<typeof submitAssignment>[0], data: FormData) => {
+    const result = await submitAssignment(previous, data)
+    if (result.ok) {
+      setAttachment(null)
+      if (attachmentInput.current) attachmentInput.current.value = ""
+    }
+    return result
+  }, initialAssignmentActionState)
+  const blocked = submissionBlockReason(assignment, policy, Boolean(submission?.submittedAt), new Date(now))
+
+  async function submit(data: FormData) {
+    if (attachment) data.set("attachmentFile", attachment)
+    else data.delete("attachmentFile")
+    formAction(data)
+  }
 
   return (
-    <form action={formAction} className="space-y-3">
+    <form action={submit} className="space-y-3">
       <input name="assignmentId" type="hidden" value={assignment.id} />
       <label className="grid gap-1 text-sm">
         <span className="font-medium">Text response</span>
@@ -385,8 +399,9 @@ function SubmissionForm({
           name="content"
           required
           rows={5}
-          defaultValue={submission?.content ?? ""}
-          disabled={Boolean(isClosed)}
+          value={content}
+          onChange={(event) => setContent(event.target.value)}
+          disabled={Boolean(blocked)}
         />
       </label>
       <label className="grid gap-1 text-sm">
@@ -394,32 +409,42 @@ function SubmissionForm({
         Executable/script files are blocked.</HelpTooltip></span>
         <Input
           name="attachmentFile"
+          ref={attachmentInput}
+          onChange={(event) => setAttachment(event.target.files?.[0] ?? null)}
           type="file"
-          disabled={Boolean(isClosed)}
+          disabled={Boolean(blocked)}
         />
       </label>
-      {submission?.submittedAt ? (
-        <p className="text-xs text-muted-foreground">
-          Last submitted: {formatDateTime(submission.submittedAt)}
+      {attachment ? (
+        <p className="flex flex-wrap items-center gap-2 text-xs">Ready to upload: {attachment.name}
+          <Button type="button" variant="outline" size="sm" onClick={() => {
+            setAttachment(null)
+            if (attachmentInput.current) attachmentInput.current.value = ""
+          }}>Clear selection</Button>
         </p>
       ) : null}
-      {isClosed ? (
+      {submission?.submittedAt ? (
+        <p className="text-xs text-muted-foreground">
+          Last submitted: {formatDateTime(submission.submittedAt, assignment.timeZone)}
+        </p>
+      ) : null}
+      {blocked ? (
         <p
           className="text-sm text-destructive"
           role="status"
         >
-          This assignment is closed for submissions.
+          {blocked}
         </p>
       ) : null}
       <ActionFeedback state={state} />
-      <Button size="sm" type="submit" disabled={pending || Boolean(isClosed)}>
+      <Button size="sm" type="submit" disabled={pending || Boolean(blocked)}>
         {pending ? "Submitting..." : submission ? "Update submission" : "Submit"}
       </Button>
     </form>
   )
 }
 
-function SubmissionReview({ assignment }: { assignment: AssignmentPanelValue }) {
+function SubmissionReview({ assignment, latePenalty }: { assignment: AssignmentPanelValue; latePenalty: number }) {
   if (!assignment.submissions.length) {
     return <EmptyState>No submissions yet.</EmptyState>
   }
@@ -457,7 +482,7 @@ function SubmissionReview({ assignment }: { assignment: AssignmentPanelValue }) 
                 <div className="grid gap-3 text-sm md:grid-cols-3">
                   <SubmissionMeta
                     label="Submitted"
-                    value={formatDateTime(submission.submittedAt)}
+                    value={formatDateTime(submission.submittedAt, assignment.timeZone)}
                   />
                   <SubmissionMeta
                     label="Score"
@@ -469,7 +494,7 @@ function SubmissionReview({ assignment }: { assignment: AssignmentPanelValue }) 
                   />
                   <SubmissionMeta
                     label="Graded"
-                    value={formatDateTime(submission.gradedAt)}
+                    value={formatDateTime(submission.gradedAt, assignment.timeZone)}
                   />
                 </div>
                 <div className="rounded-lg border bg-white p-3">
@@ -509,7 +534,7 @@ function SubmissionReview({ assignment }: { assignment: AssignmentPanelValue }) 
                 <div className="mb-3 text-sm font-semibold">
                   Grade submission
                 </div>
-                <GradeForm assignment={assignment} submission={submission} />
+                <GradeForm assignment={assignment} submission={submission} latePenalty={latePenalty} />
               </div>
             </div>
           </article>
@@ -580,18 +605,22 @@ function RemoveAssignmentAttachmentForm({ fileAssetId }: { fileAssetId: string }
 function GradeForm({
   assignment,
   submission,
+  latePenalty,
 }: {
   assignment: AssignmentPanelValue
   submission: AssignmentSubmissionValue
+  latePenalty: number
 }) {
   const [state, formAction, pending] = useActionState(
     gradeSubmission,
     initialAssignmentActionState
   )
 
+  const late = assignment.dueAt && submission.submittedAt && new Date(submission.submittedAt) > new Date(assignment.dueAt)
   return (
-    <form action={formAction} className="min-w-[240px] space-y-2">
+    <form action={formAction} className="min-w-0 space-y-2">
       <input name="submissionId" type="hidden" value={submission.id} />
+      <input name="submittedAt" type="hidden" value={submission.submittedAt ?? ""} />
       <Input
         max={assignment.pointsPossible ?? undefined}
         min="0"
@@ -607,6 +636,10 @@ function GradeForm({
         rows={2}
         defaultValue={submission.feedback ?? ""}
       />
+      {late && latePenalty > 0 ? <label className="flex items-center gap-2 text-sm">
+        <Switch name="applyLatePenalty" defaultChecked={!submission.gradedAt} />
+        Apply {latePenalty}% late penalty to the entered score
+      </label> : null}
       <ActionFeedback state={state} />
       <Button size="sm" type="submit" variant="outline" disabled={pending}>
         {pending ? "Saving..." : "Save grade"}

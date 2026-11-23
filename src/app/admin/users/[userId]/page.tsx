@@ -253,7 +253,7 @@ function StudentAcademicOverview({ user }: { user: DetailUser }) {
         />
         <SummaryItem
           label="Attendance rate"
-          value={`${summary.attendanceRate.toFixed(1)}%`}
+          value={summary.totalSessions ? `${summary.attendanceRate.toFixed(1)}%` : "No records"}
         />
         <SummaryItem
           label="Lesson completion"
@@ -599,6 +599,7 @@ function getStudentAcademicSummary(enrollments: StudentEnrollment[]) {
   return {
     enrolledClasses: enrollments.length,
     attendanceRate: attendanceSummary.rate,
+    totalSessions: attendanceSummary.total,
     lessonCompletionRate: lessons.length
       ? (completedLessons / lessons.length) * 100
       : 0,

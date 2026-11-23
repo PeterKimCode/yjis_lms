@@ -12,7 +12,6 @@ import {
   TableRow,
 } from "@/modules/admin/components"
 import {
-  formatDateTime,
   getAdminStudentClassRecord,
 } from "@/modules/admin/data"
 import {
@@ -94,7 +93,7 @@ export default async function AdminStudentClassRecordPage({
             <SummaryItem label="Absent" value={attendanceSummary.absentCount.toString()} />
             <SummaryItem
               label="Attendance rate"
-              value={`${attendanceSummary.attendanceRate.toFixed(1)}%`}
+              value={attendanceSummary.totalSessions ? `${attendanceSummary.attendanceRate.toFixed(1)}%` : "No records"}
             />
           </div>
           <AttendanceTable rows={attendanceRows} timezone={section.organization.timezone} />
@@ -214,8 +213,8 @@ function LessonProgressTable({ section }: { section: ClassSection }) {
                 {progress?.completed ? "Completed" : "Not completed"}
               </Badge>
             </TableCell>
-            <TableCell>{formatDateTime(progress?.completedAt)}</TableCell>
-            <TableCell>{formatDateTime(progress?.lastWatchedAt)}</TableCell>
+            <TableCell>{formatDateTimeInTimeZone(progress?.completedAt ?? null, section.organization.timezone)}</TableCell>
+            <TableCell>{formatDateTimeInTimeZone(progress?.lastWatchedAt ?? null, section.organization.timezone)}</TableCell>
           </TableRow>
         )
       })}
@@ -246,13 +245,13 @@ function AssignmentsTable({ section }: { section: ClassSection }) {
             <TableCell className="max-w-[260px] truncate font-medium">
               {assignment.title}
             </TableCell>
-            <TableCell>{formatDateTime(assignment.dueAt)}</TableCell>
+            <TableCell>{formatDateTimeInTimeZone(assignment.dueAt ?? null, section.organization.timezone)}</TableCell>
             <TableCell>
               <Badge variant="secondary">
                 {getAssignmentStatus(assignment.dueAt, submission)}
               </Badge>
             </TableCell>
-            <TableCell>{formatDateTime(submission?.submittedAt)}</TableCell>
+            <TableCell>{formatDateTimeInTimeZone(submission?.submittedAt ?? null, section.organization.timezone)}</TableCell>
             <TableCell>
               {submission?.score
                 ? `${formatDecimal(submission.score)} / ${
@@ -322,8 +321,8 @@ function QuizzesTable({ section }: { section: ClassSection }) {
                     : "Not started"}
                 </Badge>
               </TableCell>
-              <TableCell>{formatDateTime(latestAttempt?.startedAt)}</TableCell>
-              <TableCell>{formatDateTime(bestAttempt?.submittedAt)}</TableCell>
+              <TableCell>{formatDateTimeInTimeZone(latestAttempt?.startedAt ?? null, section.organization.timezone)}</TableCell>
+              <TableCell>{formatDateTimeInTimeZone(bestAttempt?.submittedAt ?? null, section.organization.timezone)}</TableCell>
               <TableCell>
                 {bestAttempt?.score ? formatDecimal(bestAttempt.score) : "-"}
               </TableCell>
@@ -351,7 +350,7 @@ function ExamsTable({ section }: { section: ClassSection }) {
               {exam.title}
             </TableCell>
             <TableCell>{exam.examType ?? "-"}</TableCell>
-            <TableCell>{formatDateTime(exam.startsAt)}</TableCell>
+            <TableCell>{formatDateTimeInTimeZone(exam.startsAt ?? null, section.organization.timezone)}</TableCell>
             <TableCell>
               {exam.pointsPossible ? formatDecimal(exam.pointsPossible) : "-"}
             </TableCell>

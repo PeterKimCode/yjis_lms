@@ -12,10 +12,13 @@ import { getClassSectionDetailForAdmin } from "@/modules/admin/data"
 
 export default async function ClassSectionDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ classSectionId: string }>
+  searchParams: Promise<{ saveError?: string | string[] }>
 }) {
-  const { classSectionId } = await params
+  const [{ classSectionId }, query] = await Promise.all([params, searchParams])
+  const saveError = typeof query.saveError === "string" ? query.saveError.slice(0, 300) : null
   const data = await getClassSectionDetailForAdmin(classSectionId)
 
   if (!data) {
@@ -38,6 +41,8 @@ export default async function ClassSectionDetailPage({
           description="Manage section details, instructors, and enrollments."
         />
       </div>
+
+      {saveError ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{saveError}</p> : null}
 
       <FormCard title="Section summary">
         <dl className="grid gap-4 text-sm sm:grid-cols-2 xl:grid-cols-4">

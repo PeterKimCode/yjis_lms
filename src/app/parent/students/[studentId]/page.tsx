@@ -4,6 +4,7 @@ import { notFound } from "next/navigation"
 import { UserRole } from "@prisma/client"
 import { formatDateTimeInTimeZone } from "@/lib/timezone"
 import { assessmentAvailability } from "@/modules/quizzes/availability"
+import { resolvePolicies } from "@/modules/policies/resolve"
 
 import { requireAnyRole } from "@/modules/auth/permissions"
 import {
@@ -14,7 +15,6 @@ import {
   TableRow,
 } from "@/modules/dashboards/components"
 import {
-  formatDateTime,
   getAttendancePolicyForOrganization,
   getParentStudentDetail,
 } from "@/modules/dashboards/data"
@@ -48,6 +48,12 @@ export default async function ParentStudentDetailPage({
     student.attendanceRecords,
     attendancePolicy
   )
+  const resultPolicies = new Map(await Promise.all(student.enrollments.map(async ({ classSection }) => {
+    const { gradeVisibility } = await resolvePolicies({
+      organizationId: classSection.organizationId, campusId: classSection.campusId, classSectionId: classSection.id,
+    })
+    return [classSection.id, gradeVisibility.showQuizResultsImmediately] as const
+  })))
   return (
     <DashboardPage
       title={student.name}
@@ -60,7 +66,7 @@ export default async function ParentStudentDetailPage({
         <MetricCard label="Classes" value={student.enrollments.length} />
         <MetricCard
           label="Class attendance rate"
-          value={`${attendanceSummary.attendanceRate.toFixed(1)}%`}
+          value={attendanceSummary.totalSessions ? `${attendanceSummary.attendanceRate.toFixed(1)}%` : "No records"}
         />
         <MetricCard
           label="Class present"
@@ -151,7 +157,7 @@ export default async function ParentStudentDetailPage({
                   <Link className="text-primary hover:underline" href={`/parent/students/${enrollment.studentId}/classes/${enrollment.classSectionId}`}>{enrollment.classSection.name}</Link>
                 </TableCell>
                 <TableCell>{assignment.title}</TableCell>
-                <TableCell>{formatDateTime(assignment.dueAt)}</TableCell>
+                <TableCell>{formatDateTimeInTimeZone(assignment.dueAt, enrollment.classSection.organization.timezone)}</TableCell>
                 <TableCell>
                   {getSubmissionStatus({
                     dueAt: assignment.dueAt,
@@ -159,7 +165,7 @@ export default async function ParentStudentDetailPage({
                     submittedAt: submission?.submittedAt,
                   })}
                 </TableCell>
-                <TableCell>{formatDateTime(submission?.submittedAt)}</TableCell>
+                <TableCell>{formatDateTimeInTimeZone(submission?.submittedAt ?? null, enrollment.classSection.organization.timezone)}</TableCell>
                 <TableCell>
                   {submission?.attachments.length
                     ? submission.attachments.map((attachment) => (
@@ -193,7 +199,7 @@ export default async function ParentStudentDetailPage({
         rows={student.enrollments.flatMap((enrollment) =>
           enrollment.classSection.quizzes.map((quiz) => {
             const attempt = quiz.attempts[0]
-            const showResults = shouldShowQuizResults(quiz)
+            const showResults = resultPolicies.get(enrollment.classSectionId) && shouldShowQuizResults(quiz)
 
             return (
               <TableRow key={quiz.id}>

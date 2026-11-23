@@ -19,9 +19,13 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const openNotice = notices.find(n => n.id === params.notice)
   const tabClass = (active: boolean) => `flex h-full min-h-20 min-w-0 items-center gap-3 rounded-t-md border-b-2 px-3 py-3 text-left text-sm font-medium leading-5 transition-colors ${active ? "border-[#8D472F] bg-white text-[#8D472F]" : "border-slate-200/70 text-slate-700 hover:border-slate-400 hover:bg-white/70"}`
   return <main className="relative flex-1 overflow-x-hidden bg-white px-4 py-8 sm:px-6 lg:py-14">
-    <div className="relative mx-auto grid w-full max-w-7xl items-start gap-8 lg:grid-cols-[minmax(0,1.4fr)_minmax(20rem,0.8fr)] lg:gap-12">
-      <section className="order-2 min-w-0 space-y-7 lg:order-1">
-        <h1 className="text-3xl font-semibold leading-tight text-slate-950 sm:text-4xl">Learning Management System</h1>
+    <div className="relative mx-auto grid w-full max-w-7xl items-start gap-8 lg:grid-cols-[minmax(20rem,0.8fr)_minmax(0,1.4fr)] lg:gap-12">
+      <section aria-labelledby="login-title" className="min-w-0 space-y-6 rounded-3xl border border-slate-200 bg-white p-6 shadow-xl shadow-blue-900/5 sm:p-8 lg:sticky lg:top-8">
+        <div className="space-y-3"><Image src="/icon.svg" alt="" width={48} height={48} /><h1 id="login-title" className="text-2xl font-semibold">Log in to your LMS</h1></div>
+        <LoginForm callbackUrl="/login/redirect" hasError={params.error === "CredentialsSignin"} initialMessage={params.expired === "1" ? "Session expired. Please log in again." : undefined} />
+      </section>
+      <section className="min-w-0 space-y-7">
+        <h2 className="text-3xl font-semibold leading-tight text-slate-950 sm:text-4xl">Learning Management System</h2>
         <section aria-labelledby="school-selector" className="min-w-0 space-y-4">
           <h2 id="school-selector" className="text-lg font-semibold">Our schools</h2>
           <nav aria-label="School notices by organization" className="grid auto-rows-fr grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2">
@@ -49,10 +53,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           </section>
         </section>
       </section>
-      <section aria-labelledby="login-title" className="order-1 min-w-0 space-y-6 rounded-3xl border border-slate-200 bg-white p-6 shadow-xl shadow-blue-900/5 sm:p-8 lg:order-2 lg:sticky lg:top-8">
-        <div className="space-y-3"><Image src="/icon.svg" alt="" width={48} height={48} /><h2 id="login-title" className="text-2xl font-semibold">Log in to your LMS</h2></div>
-        <LoginForm callbackUrl="/login/redirect" hasError={params.error === "CredentialsSignin"} initialMessage={params.expired === "1" ? "Session expired. Please log in again." : undefined} />
-      </section>
+
     </div>
   </main>
 }

@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect } from "react"
+import { useRouter } from "next/navigation"
 
 import { Button } from "@/components/ui/button"
 
@@ -13,6 +14,15 @@ export function FriendlyError({
   title?: string
   unstable_retry: () => void
 }) {
+  const router = useRouter()
+  function goBackSafely() {
+    if (window.location.pathname.startsWith("/admin/class-sections")) {
+      router.push("/admin/class-sections")
+      return
+    }
+    router.back()
+  }
+
   useEffect(() => {
     console.error(error)
   }, [error])
@@ -46,13 +56,4 @@ export function FriendlyError({
       </section>
     </main>
   )
-}
-
-function goBackSafely() {
-  if (window.location.pathname.startsWith("/admin/class-sections")) {
-    window.location.href = "/admin/class-sections"
-    return
-  }
-
-  history.back()
 }

@@ -309,7 +309,7 @@ export async function saveUser(formData: FormData) {
   const {
     id,
     password,
-    role,
+    role: requestedRole,
     campusId,
     currentGradeLevelId,
     homeroomId,
@@ -329,37 +329,31 @@ export async function saveUser(formData: FormData) {
   await assertAdminScope({ organizationId: userValues.organizationId, campusId })
   const adminUser = await requireAdmin()
 
-  if (!isSelectableUserRole(role)) {
-    throw new Error("This role is no longer available for user accounts.")
+  const superAdmin = hasSuperAdminRole(adminUser.roleAssignments)
+  const editableUser = id ? await prisma.user.findFirst({
+    where: { id, ...getUserWhereForAdmin(adminUser) },
+    select: { roleAssignments: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] } },
+  }) : null
+  if (id && !editableUser) throw new Error("You do not have permission to edit this user.")
+  const existingRole = editableUser?.roleAssignments[0]
+  const expectedRole = formData.get("expectedPrimaryRole")
+  if (id && typeof expectedRole === "string" && expectedRole !== (existingRole?.role ?? "")) {
+    throw new Error("The account’s role changed. Reopen the form before saving.")
   }
-
-  if (adminRoles.includes(role) && !hasSuperAdminRole(adminUser.roleAssignments)) {
-    throw new Error("Only super admins can create or assign admin accounts.")
+  const role = requestedRole
+  const changingRole = role !== existingRole?.role
+  if (!superAdmin && editableUser?.roleAssignments.some((item) => item.role === UserRole.SUPER_ADMIN)) {
+    throw new Error("Only super admins can edit a super admin account.")
   }
+  if (changingRole && !isSelectableUserRole(role)) throw new Error("This role is no longer available for new assignments.")
+  if (!superAdmin && (
+    (changingRole && (adminRoles.includes(role) || (existingRole && adminRoles.includes(existingRole.role)))) ||
+    (existingRole && adminRoles.includes(existingRole.role) &&
+      (existingRole.organizationId !== userValues.organizationId || existingRole.campusId !== campusId))
+  )) throw new Error("Only super admins can change an administrator’s role or scope.")
 
-  if (!id && password.length < 8) {
-    throw new Error("Password must be at least 8 characters.")
-  }
-
-  const passwordData = password
-    ? { passwordHash: await hashPassword(password) }
-    : {}
-  if (id) {
-    const editableUser = await prisma.user.findFirst({
-      where: {
-        id,
-        ...getUserWhereForAdmin(adminUser),
-      },
-      select: { id: true, roleAssignments: { select: { role: true } } },
-    })
-
-    if (editableUser?.roleAssignments.some((item) => item.role === UserRole.SUPER_ADMIN) && !hasSuperAdminRole(adminUser.roleAssignments)) throw new Error("Only super admins can edit a super admin account.")
-
-    if (!editableUser) {
-      throw new Error("You do not have permission to edit this user.")
-    }
-  }
-
+  if (!id && password.length < 8) throw new Error("Password must be at least 8 characters.")
+  const passwordData = password ? { passwordHash: await hashPassword(password) } : {}
   const duplicateLoginUser = await prisma.user.findFirst({
     where: {
       email: userValues.email,
@@ -410,66 +404,68 @@ export async function saveUser(formData: FormData) {
     }
   }
 
-  const user = id
-    ? await prisma.user.update({
-        where: { id },
-        data: { ...userValues, ...passwordData },
-      })
-    : await prisma.user.create({
-        data: { ...userValues, ...passwordData },
-      })
+  const user = await prisma.$transaction(async (tx) => {
+    const saved = id
+      ? await tx.user.update({
+          where: { id },
+          data: { ...userValues, ...passwordData },
+        })
+      : await tx.user.create({
+          data: { ...userValues, ...passwordData },
+        })
 
-  const existingRole = await prisma.userRoleAssignment.findFirst({
-    where: { userId: user.id },
-    orderBy: { createdAt: "asc" },
+    if (existingRole) {
+      const updated = await tx.userRoleAssignment.updateMany({
+        where: { id: existingRole.id, role: existingRole.role, organizationId: existingRole.organizationId, campusId: existingRole.campusId },
+        data: {
+          organizationId: userValues.organizationId,
+          campusId,
+          role,
+        },
+      })
+      if (!updated.count) throw new Error("The account’s role changed. Reopen the form before saving.")
+    } else {
+      if (id && await tx.userRoleAssignment.count({ where: { userId: saved.id } })) {
+        throw new Error("The account’s role changed. Reopen the form before saving.")
+      }
+      await tx.userRoleAssignment.create({
+        data: {
+          organizationId: userValues.organizationId,
+          campusId,
+          userId: saved.id,
+          role,
+        },
+      })
+    }
+
+    if (role === UserRole.STUDENT) {
+      const admissionDate = admissionYear
+        ? new Date(`${admissionYear}-01-01T00:00:00.000Z`)
+        : undefined
+
+      await tx.studentProfile.upsert({
+        where: { userId: saved.id },
+        update: {
+          organizationId: userValues.organizationId,
+          campusId,
+          currentGradeLevelId,
+          homeroomId,
+          studentNumber,
+          ...(admissionDate ? { admissionDate } : {}),
+        },
+        create: {
+          organizationId: userValues.organizationId,
+          campusId,
+          userId: saved.id,
+          currentGradeLevelId,
+          homeroomId,
+          studentNumber,
+          admissionDate,
+        },
+      })
+    }
+    return saved
   })
-
-  if (existingRole) {
-    await prisma.userRoleAssignment.update({
-      where: { id: existingRole.id },
-      data: {
-        organizationId: userValues.organizationId,
-        campusId,
-        role,
-      },
-    })
-  } else {
-    await prisma.userRoleAssignment.create({
-      data: {
-        organizationId: userValues.organizationId,
-        campusId,
-        userId: user.id,
-        role,
-      },
-    })
-  }
-
-  if (role === UserRole.STUDENT) {
-    const admissionDate = admissionYear
-      ? new Date(`${admissionYear}-01-01T00:00:00.000Z`)
-      : undefined
-
-    await prisma.studentProfile.upsert({
-      where: { userId: user.id },
-      update: {
-        organizationId: userValues.organizationId,
-        campusId,
-        currentGradeLevelId,
-        homeroomId,
-        studentNumber,
-        ...(admissionDate ? { admissionDate } : {}),
-      },
-      create: {
-        organizationId: userValues.organizationId,
-        campusId,
-        userId: user.id,
-        currentGradeLevelId,
-        homeroomId,
-        studentNumber,
-        admissionDate,
-      },
-    })
-  }
 
   await writeAuditLog({
     action: id ? "user.update" : "user.create",
@@ -643,6 +639,7 @@ const parentStudentRelationSchema = z.object({
 
 export async function saveParentStudentRelation(formData: FormData) {
   await assertSchoolAdminUserOnly()
+  const admin = await requireAdmin()
   const data = parentStudentRelationSchema.parse({
     ...readForm(formData),
     isPrimary: formData.get("isPrimary"),
@@ -659,6 +656,7 @@ export async function saveParentStudentRelation(formData: FormData) {
     prisma.user.findFirst({
       where: {
         id: data.studentId,
+        ...getUserWhereForAdmin(admin),
         roleAssignments: { some: { role: UserRole.STUDENT } },
       },
       select: { id: true, organizationId: true },
@@ -708,10 +706,11 @@ const removeParentStudentRelationSchema = z.object({
 
 export async function removeParentStudentRelation(formData: FormData) {
   await assertSchoolAdminUserOnly()
+  const admin = await requireAdmin()
   const data = removeParentStudentRelationSchema.parse(readForm(formData))
   const prisma = getPrismaClient()
   const relation = await prisma.parentStudentRelation.findUniqueOrThrow({
-    where: { id: data.relationId },
+    where: { id: data.relationId, student: getUserWhereForAdmin(admin) },
     select: {
       id: true,
       organizationId: true,
@@ -1847,26 +1846,32 @@ export async function saveEnrollment(formData: FormData) {
 
   const statusDates = enrollmentStatusDates(data.status)
 
-  await prisma.enrollment.upsert({
-    where: {
-      classSectionId_studentId: {
+  const enrolled = await prisma.$transaction(async (tx) => {
+    if (data.status === EnrollmentStatus.ENROLLED &&
+      !(await hasEnrollmentCapacity(tx, data.classSectionId, [student.id], true))) return false
+    await tx.enrollment.upsert({
+      where: {
+        classSectionId_studentId: {
+          classSectionId: data.classSectionId,
+          studentId: student.id,
+        },
+      },
+      update: {
+        status: data.status,
+        ...statusDates,
+      },
+      create: {
+        organizationId: classSection.organizationId,
+        campusId: classSection.campusId,
         classSectionId: data.classSectionId,
         studentId: student.id,
+        status: data.status,
+        ...statusDates,
       },
-    },
-    update: {
-      status: data.status,
-      ...statusDates,
-    },
-    create: {
-      organizationId: classSection.organizationId,
-      campusId: classSection.campusId,
-      classSectionId: data.classSectionId,
-      studentId: student.id,
-      status: data.status,
-      ...statusDates,
-    },
+    })
+    return true
   })
+  if (!enrolled) redirectWithAdminError(`/admin/class-sections/${data.classSectionId}`, "This class is full.")
 
   await writeAuditLog({
     action: "class_section.student.enroll",
@@ -2050,20 +2055,47 @@ export async function enrollHomeroomInClassSection(formData: FormData) {
   })
 
   if (students.length) {
-    await prisma.enrollment.createMany({
-      data: students.map((student) => ({
-        organizationId: classSection.organizationId,
-        campusId: classSection.campusId,
-        classSectionId: data.classSectionId,
-        studentId: student.userId,
-        status: EnrollmentStatus.ENROLLED,
-      })),
-      skipDuplicates: true,
+    const enrolled = await prisma.$transaction(async (tx) => {
+      if (!(await hasEnrollmentCapacity(tx, data.classSectionId, students.map((student) => student.userId), false))) return false
+      await tx.enrollment.createMany({
+        data: students.map((student) => ({
+          organizationId: classSection.organizationId,
+          campusId: classSection.campusId,
+          classSectionId: data.classSectionId,
+          studentId: student.userId,
+          status: EnrollmentStatus.ENROLLED,
+        })),
+        skipDuplicates: true,
+      })
+      return true
     })
+    if (!enrolled) redirectWithAdminError(`/admin/class-sections/${data.classSectionId}`, "This class does not have enough seats for the selected homeroom.")
   }
 
   await revalidateAdmin("/admin/class-sections")
   await revalidateAdmin(`/admin/class-sections/${data.classSectionId}`)
+}
+
+async function hasEnrollmentCapacity(
+  tx: Prisma.TransactionClient,
+  classSectionId: string,
+  studentIds: string[],
+  reactivate: boolean
+) {
+  const [section] = await tx.$queryRaw<{ capacity: number | null }[]>`
+    SELECT "capacity" FROM "ClassSection" WHERE "id" = ${classSectionId} FOR UPDATE
+  `
+  if (!section) return false
+  if (section.capacity === null) return true
+  const [occupied, existing] = await Promise.all([
+    tx.enrollment.count({ where: { classSectionId, status: EnrollmentStatus.ENROLLED } }),
+    tx.enrollment.count({ where: {
+      classSectionId, studentId: { in: studentIds },
+      ...(reactivate ? { status: EnrollmentStatus.ENROLLED } : {}),
+    } }),
+  ])
+  const newSeats = studentIds.length - existing
+  return newSeats === 0 || occupied + newSeats <= section.capacity
 }
 
 function enrollmentStatusDates(status: EnrollmentStatus) {

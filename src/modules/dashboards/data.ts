@@ -57,6 +57,7 @@ export async function getStudentClasses() {
   const enrollments = await prisma.enrollment.findMany({
     where: {
       studentId: user.id,
+      status: { in: ["ENROLLED", "COMPLETED"] },
     },
     include: {
       classSection: {
@@ -85,9 +86,9 @@ export async function getStudentClasses() {
           },
           _count: {
             select: {
-              lessons: true,
+              lessons: { where: { isPublished: true } },
               assignments: true,
-              quizzes: {where:{archivedAt:null}},
+              quizzes: { where: { archivedAt: null, isPublished: true } },
             },
           },
         },

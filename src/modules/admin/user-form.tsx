@@ -8,6 +8,7 @@ import { UserRole } from "@prisma/client"
 import { ActionFeedback } from "@/components/action-feedback"
 import { saveUserWithState } from "@/modules/admin/actions"
 import { initialAdminFormState } from "@/modules/admin/form-state"
+import { adminRoles } from "@/modules/admin/scope-rules"
 import { getSelectableUserRoles } from "@/modules/admin/role-options"
 import {
   AdminSelect,
@@ -65,12 +66,9 @@ export function UserForm({
     () => getSelectableUserRoles({ canManageAdminRoles }),
     [canManageAdminRoles]
   )
-  const initialRole =
-    primaryRole &&
-    (selectableRoles as readonly UserRole[]).includes(primaryRole.role)
-      ? primaryRole.role
-      : selectableRoles[0] ?? UserRole.STUDENT
+  const initialRole = primaryRole?.role ?? selectableRoles[0] ?? UserRole.STUDENT
   const [role, setRole] = useState<UserRole>(initialRole)
+  const roleLocked = !!primaryRole && !canManageAdminRoles && adminRoles.includes(primaryRole.role)
   const [organizationId, setOrganizationId] = useState(
     primaryRole?.organizationId ?? user?.organizationId ?? organizationOptions[0]?.id ?? ""
   )
@@ -113,6 +111,8 @@ export function UserForm({
       </div>
       <form action={formAction} className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         <input name="id" type="hidden" value={user?.id ?? ""} />
+        <input name="expectedPrimaryRole" type="hidden" value={primaryRole?.role ?? ""} />
+        {roleLocked ? <input name="role" type="hidden" value={role} /> : null}
         <label className="grid min-w-0 gap-1 text-sm">
           <span className="font-medium">Organization</span>
           <select
@@ -164,10 +164,12 @@ export function UserForm({
           <select
             className="h-8 min-w-0 rounded-lg border border-input bg-background px-2 text-sm"
             name="role"
+            disabled={roleLocked}
             value={role}
             onChange={(event) => setRole(event.target.value as UserRole)}
           >
-            {selectableRoles.map((item) => (
+            {(primaryRole && !(selectableRoles as readonly UserRole[]).includes(primaryRole.role)
+              ? [primaryRole.role, ...selectableRoles] : selectableRoles).map((item) => (
               <option key={item} value={item}>
                 {item}
               </option>

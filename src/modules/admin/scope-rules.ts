@@ -31,7 +31,7 @@ export function canAccessAdminScope(
     (assignment) =>
       assignment.organizationId === input.organizationId &&
       (!assignment.campusId ||
-        !input.campusId ||
+        input.campusId === undefined ||
         assignment.campusId === input.campusId)
   )
 }

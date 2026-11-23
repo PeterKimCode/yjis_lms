@@ -2,7 +2,6 @@
 
 import { revalidatePath } from "next/cache"
 import {
-  AttendanceStatus,
   FinalGradeStatus,
   NotificationType,
   Prisma,
@@ -17,9 +16,8 @@ import {
 } from "@/modules/auth/permissions"
 import { writeAuditLog } from "@/modules/audit/service"
 import type { GradebookActionState } from "@/modules/grades/action-state"
-import { getAttendanceSummary } from "@/modules/attendance/summary"
+import { calculateModuleScores } from "./module-scores"
 import { resolvePolicies } from "@/modules/policies/resolve"
-import type { AttendancePolicyValue } from "@/modules/policies/types"
 import {
   createNotification,
   notifyLinkedParentsForStudent,
@@ -396,45 +394,54 @@ export async function calculateFinalGrades(
   const weights = getWeights(section.gradingConfig)
   const credit = section.course.credits ?? new Prisma.Decimal(0)
 
-  for (const enrollment of section.enrollments) {
-    const moduleScores = calculateModuleScores(
-      section,
-      enrollment.studentId,
-      policies.attendance
-    )
-    const total = moduleScores.lessonsScore
-      .mul(weights.lessonsWeight)
-      .plus(moduleScores.attendanceScore.mul(weights.attendanceWeight))
-      .plus(moduleScores.assignmentsScore.mul(weights.assignmentsWeight))
-      .plus(moduleScores.quizzesScore.mul(weights.quizzesWeight))
-      .plus(moduleScores.examsScore.mul(weights.examsWeight))
-      .div(100)
+  const now = new Date()
+  const skipped = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "ClassSection" WHERE "id" = ${classSectionId} FOR UPDATE`
+    let protectedCount = 0
+    for (const enrollment of section.enrollments) {
+      if (enrollment.status !== "ENROLLED" && enrollment.status !== "COMPLETED") continue
+      const moduleScores = calculateModuleScores(
+        section,
+        enrollment.studentId,
+        policies.attendance,
+        now
+      )
+      const total = moduleScores.lessonsScore
+        .mul(weights.lessonsWeight)
+        .plus(moduleScores.attendanceScore.mul(weights.attendanceWeight))
+        .plus(moduleScores.assignmentsScore.mul(weights.assignmentsWeight))
+        .plus(moduleScores.quizzesScore.mul(weights.quizzesWeight))
+        .plus(moduleScores.examsScore.mul(weights.examsWeight))
+        .div(100)
 
-    const scaleItem = findScaleItem(scale.items, total)
-  const isPassed = scaleItem?.gradePoint
-      ? (scaleItem.isPassing ?? scaleItem.gradePoint.gt(0))
-      : total.gte(60)
+      const scaleItem = findScaleItem(scale.items, total)
+      const isPassed = scaleItem?.gradePoint
+        ? (scaleItem.isPassing ?? scaleItem.gradePoint.gt(0))
+        : total.gte(60)
 
-    await upsertFinalGrade({
-      classSectionId: section.id,
-      credit,
-      gradePoint: scaleItem?.gradePoint ?? null,
-      gradingScaleId: scale.id,
-      letterGrade: scaleItem?.label ?? null,
-      organizationId: section.organizationId,
-      percentage: total,
-      prisma,
-      status: FinalGradeStatus.DRAFT,
-      studentId: enrollment.studentId,
-      termId: section.termId,
-      creditsEarned: isPassed ? credit : new Prisma.Decimal(0),
-    })
-  }
+      const saved = await upsertFinalGrade({
+        classSectionId: section.id,
+        credit,
+        gradePoint: scaleItem?.gradePoint ?? null,
+        gradingScaleId: scale.id,
+        letterGrade: scaleItem?.label ?? null,
+        organizationId: section.organizationId,
+        percentage: total,
+        prisma: tx,
+        status: FinalGradeStatus.DRAFT,
+        studentId: enrollment.studentId,
+        termId: section.termId,
+        creditsEarned: isPassed ? credit : new Prisma.Decimal(0),
+      })
+      if (!saved) protectedCount += 1
+    }
+    return protectedCount
+  }, { timeout: 30_000 })
 
   revalidateGradebookPaths(classSectionId)
   return {
     ok: true,
-    message: "Final grades calculated from module weights.",
+    message: skipped ? `Draft grades calculated. Preserved ${skipped} published or finalized grades.` : "Final grades calculated from module weights.",
   }
 }
 
@@ -447,7 +454,7 @@ export async function publishFinalGrades(
 
   const prisma = getPrismaClient()
   await prisma.finalGrade.updateMany({
-    where: { classSectionId },
+    where: { classSectionId, status: FinalGradeStatus.DRAFT },
     data: {
       status: FinalGradeStatus.PUBLISHED,
       publishedAt: new Date(),
@@ -515,7 +522,7 @@ export async function finalizeFinalGrades(
 
   const prisma = getPrismaClient()
   await prisma.finalGrade.updateMany({
-    where: { classSectionId },
+    where: { classSectionId, status: { not: FinalGradeStatus.FINALIZED } },
     data: {
       status: FinalGradeStatus.FINALIZED,
       publishedAt: new Date(),
@@ -735,115 +742,6 @@ function getWeights(config: {
   }
 }
 
-function calculateModuleScores(
-  section: {
-    lessons: Array<{
-      videoProgress: Array<{ studentId: string; completed: boolean }>
-    }>
-    attendanceSessions: Array<{
-      records: Array<{ studentId: string; status: AttendanceStatus }>
-    }>
-    assignments: Array<{
-      pointsPossible: Prisma.Decimal | null
-      dueAt: Date | null
-      submissions: Array<{ studentId: string; score: Prisma.Decimal | null }>
-    }>
-    quizzes: Array<{
-      assessmentType: string
-      pointsPossible: Prisma.Decimal | null
-      questions: Array<{ points: Prisma.Decimal }>
-      attempts: Array<{
-        studentId: string
-        score: Prisma.Decimal | null
-        submittedAt: Date | null
-      }>
-    }>
-    exams: unknown[]
-  },
-  studentId: string,
-  attendancePolicy: AttendancePolicyValue
-) {
-  const now = new Date()
-  const publishedLessons = section.lessons
-  const completedLessons = publishedLessons.filter((lesson) =>
-    lesson.videoProgress.some(
-      (progress) => progress.studentId === studentId && progress.completed
-    )
-  ).length
-  const lessonsScore = publishedLessons.length
-    ? new Prisma.Decimal(completedLessons).div(publishedLessons.length).mul(100)
-    : new Prisma.Decimal(0)
-
-  const attendanceRecords = section.attendanceSessions.flatMap((session) =>
-    session.records.filter((record) => record.studentId === studentId)
-  )
-  const attendanceSummary = getAttendanceSummary(attendanceRecords, attendancePolicy)
-  const attendanceScore = new Prisma.Decimal(attendanceSummary.attendanceRate)
-
-  const gradedAssignments = section.assignments.filter(
-    (assignment) =>
-      assignment.dueAt === null ||
-      assignment.dueAt <= now ||
-      assignment.submissions.some((submission) => submission.studentId === studentId)
-  )
-  const assignmentTotals = gradedAssignments.reduce(
-    (total, assignment) => {
-      const possible = assignment.pointsPossible ?? new Prisma.Decimal(100)
-      const submission = assignment.submissions.find(
-        (entry) => entry.studentId === studentId
-      )
-      return {
-        earned: total.earned.plus(submission?.score ?? 0),
-        possible: total.possible.plus(possible),
-      }
-    },
-    { earned: new Prisma.Decimal(0), possible: new Prisma.Decimal(0) }
-  )
-  const assignmentsScore = assignmentTotals.possible.gt(0)
-    ? assignmentTotals.earned.div(assignmentTotals.possible).mul(100)
-    : new Prisma.Decimal(0)
-
-  const assessmentScore = (types: "quiz" | "exam") => {
-  const quizTotals = section.quizzes.filter(quiz => types === "quiz" ? quiz.assessmentType === "QUIZ" : quiz.assessmentType !== "QUIZ").reduce(
-    (total, quiz) => {
-      const possible =
-        quiz.pointsPossible ??
-        quiz.questions.reduce(
-          (sum, question) => sum.plus(question.points),
-          new Prisma.Decimal(0)
-        )
-      if (possible.lte(0)) return total
-      const best = quiz.attempts
-        .filter((attempt) => attempt.studentId === studentId && attempt.submittedAt)
-        .reduce<Prisma.Decimal | null>((current, attempt) => {
-          if (!attempt.score) return current
-          return current === null || attempt.score.gt(current)
-            ? attempt.score
-            : current
-        }, null)
-      return {
-        earned: total.earned.plus(best ?? 0),
-        possible: total.possible.plus(possible),
-      }
-    },
-    { earned: new Prisma.Decimal(0), possible: new Prisma.Decimal(0) }
-  )
-  return quizTotals.possible.gt(0)
-    ? quizTotals.earned.div(quizTotals.possible).mul(100)
-    : new Prisma.Decimal(0)
-
-  }
-  const quizzesScore = assessmentScore("quiz")
-  const examsScore = assessmentScore("exam")
-
-  return {
-    lessonsScore,
-    attendanceScore,
-    assignmentsScore,
-    quizzesScore,
-    examsScore,
-  }
-}
 
 function findScaleItem(
   items: Array<{
@@ -883,7 +781,7 @@ async function upsertFinalGrade({
   letterGrade: string | null
   organizationId: string
   percentage: Prisma.Decimal
-  prisma: ReturnType<typeof getPrismaClient>
+  prisma: Prisma.TransactionClient
   status: FinalGradeStatus
   studentId: string
   termId: string | null
@@ -906,15 +804,16 @@ async function upsertFinalGrade({
   }
 
   if (existing) {
-    await prisma.finalGrade.update({
-      where: { id: existing.id },
+    const updated = await prisma.finalGrade.updateMany({
+      where: { id: existing.id, status: FinalGradeStatus.DRAFT },
       data,
     })
-  } else {
-    await prisma.finalGrade.create({ data })
+    return updated.count > 0
   }
+  await prisma.finalGrade.create({ data })
 
   void credit
+  return true
 }
 
 function revalidateGradebookPaths(classSectionId: string, userId?: string) {

@@ -9,8 +9,8 @@ import {
   canManageClassSection,
   canViewClassSection,
   canViewStudentData,
+  getCurrentUser,
 } from "@/modules/auth/permissions"
-import { getCurrentSession } from "@/modules/auth/session"
 import { getBoardAccess } from "@/modules/boards/permissions"
 import { getFileThumbnail } from "@/modules/files/thumbnail"
 
@@ -20,9 +20,9 @@ export async function GET(
   request: Request,
   { params }: { params: Promise<{ fileId: string }> }
 ) {
-  const session = await getCurrentSession()
+  const user = await getCurrentUser()
 
-  if (!session?.user?.id) {
+  if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
@@ -81,7 +81,7 @@ export async function GET(
   }
 
   try {
-    if (!(await canDownloadFile(session.user.id, file))) {
+    if (!(await canDownloadFile(user, file))) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 })
     }
 
@@ -181,7 +181,7 @@ export async function GET(
     if (!range) {
       await writeAuditLog({
         action: disposition === "inline" ? "file.view" : "file.download",
-        actorUserId: session.user.id,
+        actorUserId: user.id,
         campusId: file.campusId,
         entityId: file.id,
         entityType: "FileAsset",
@@ -218,7 +218,7 @@ export async function GET(
 }
 
 async function canDownloadFile(
-  userId: string,
+  user: NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>,
   file: {
     id: string
     metadata: unknown
@@ -244,19 +244,20 @@ async function canDownloadFile(
     }[]
   }
 ) {
+  const userId = user.id
   if (file.uploadedById === userId) {
     return true
   }
 
-  if (await userHasSuperAdminRole(userId)) {
+  if (user.roleAssignments.some(({ role }) => role === UserRole.SUPER_ADMIN)) {
     return true
   }
 
-  const assessmentFile = await getPrismaClient().quizAttachment.findMany({where:{fileAssetId:file.id},include:{quiz:{select:{classSectionId:true,isPublished:true,archivedAt:true}}}})
+  const assessmentFile = await getPrismaClient().quizAttachment.findMany({where:{fileAssetId:file.id},include:{quiz:{select:{classSectionId:true,isPublished:true,archivedAt:true,opensAt:true}}}})
   if (assessmentFile.length) {
     for (const {quiz} of assessmentFile) {
       if (await canManageClassSection(userId,quiz.classSectionId)) return true
-      if (!quiz.archivedAt && quiz.isPublished && await canViewClassSection(userId,quiz.classSectionId)) return true
+      if (!quiz.archivedAt && quiz.isPublished && (!quiz.opensAt || quiz.opensAt <= new Date()) && await canViewClassSection(userId,quiz.classSectionId)) return true
     }
     return false
   }
@@ -284,21 +285,8 @@ async function canDownloadFile(
       return true
     }
 
-    const viewer = await getPrismaClient().user.findUnique({
-      where: { id: userId },
-      select: {
-        roleAssignments: {
-          select: {
-            organizationId: true,
-            campusId: true,
-            role: true,
-          },
-        },
-      },
-    })
-
     return Boolean(
-      viewer?.roleAssignments.some((assignment) => {
+      user.roleAssignments.some((assignment) => {
         if (assignment.role === UserRole.SUPER_ADMIN) return true
         if (assignment.organizationId !== avatarOwner.organizationId) return false
         if (
@@ -324,21 +312,7 @@ async function canDownloadFile(
 
   if (logoOrganizations.length) {
     const logoOrganizationIds = new Set(logoOrganizations.map((organization) => organization.id))
-    const user = await getPrismaClient().user.findUnique({
-      where: { id: userId },
-      select: {
-        organizationId: true,
-        roleAssignments: {
-          select: {
-            organizationId: true,
-            role: true,
-          },
-        },
-      },
-    })
-
     return Boolean(
-      user &&
         (logoOrganizationIds.has(user.organizationId) ||
           user.roleAssignments.some(
             (assignment) =>
@@ -359,6 +333,8 @@ async function canDownloadFile(
     )
   }
 
+  if (source === "assignment-submission") return false
+
   for (const attachment of file.postAttachments) {
     const access = await getBoardAccess(attachment.post.boardId)
     if (access.canView) return true
@@ -374,21 +350,6 @@ async function canDownloadFile(
   }
 
   return false
-}
-
-async function userHasSuperAdminRole(userId: string) {
-  const user = await getPrismaClient().user.findUnique({
-    where: { id: userId },
-    select: {
-      roleAssignments: {
-        where: { role: UserRole.SUPER_ADMIN },
-        select: { id: true },
-        take: 1,
-      },
-    },
-  })
-
-  return Boolean(user?.roleAssignments.length)
 }
 
 function getContentDisposition(name: string, disposition: "attachment" | "inline") {

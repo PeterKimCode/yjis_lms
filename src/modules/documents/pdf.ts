@@ -15,6 +15,9 @@ import {
   type RGB,
 } from "pdf-lib"
 
+import { getAttendanceSummary } from "@/modules/attendance/summary"
+import { assessmentGradeTotals } from "@/modules/grades/module-scores"
+import { resolvePolicies } from "@/modules/policies/resolve"
 import { getPrismaClient } from "@/lib/prisma"
 import { formatDateTimeInTimeZone } from "@/lib/timezone"
 
@@ -146,15 +149,21 @@ export async function generateReportCardPdf(input: {
   const termName =
     student.enrollments[0]?.classSection.term?.name ??
     (input.termId ? "Selected term" : "All terms")
-  const rows = student.enrollments.map((enrollment) => {
+  const rows = await Promise.all(student.enrollments.map(async (enrollment) => {
     const section = enrollment.classSection
     const finalGrade = section.finalGrades[0]
+    const { attendance: policy } = await resolvePolicies({
+      organizationId: section.organizationId, campusId: section.campusId, classSectionId: section.id,
+    }, prisma)
+    const attendance = getAttendanceSummary(
+      section.attendanceSessions.filter((session) => !session.qrOpenedAt || session.qrFinalizedAt).flatMap((session) => session.records),
+      policy
+    )
+    const { earned, possible } = assessmentGradeTotals(section.quizzes, student.id, generatedAt)
 
     return {
       assignments: getAssignmentSummary(section.assignments),
-      attendance: `${getAttendanceRate(
-        section.attendanceSessions.flatMap((session) => session.records)
-      ).toFixed(1)}%`,
+      attendance: attendance.totalSessions ? `${attendance.attendanceRate.toFixed(1)}%` : "—",
       course: `${section.course.title} / ${section.name}`,
       finalScore: formatGradeScore(finalGrade),
       gradePoint: formatDecimal(finalGrade?.gradePoint),
@@ -163,10 +172,10 @@ export async function generateReportCardPdf(input: {
         .join(", ") || "Unassigned",
       letter: finalGrade?.letterGrade ?? "No final grade calculated",
       lessons: getLessonCompletion(section.lessons),
-      quizzes: getQuizSummary(section.quizzes),
+      quizzes: possible.gt(0) ? `${earned.toFixed(1)}/${possible.toFixed(1)}` : "—",
       status: finalGrade?.status ?? "-",
     }
-  })
+  }))
 
   const ctx = await createPdfContext()
   drawDocumentHeader(ctx, input.issuanceDb ? "Report Card" : "Report Card Preview", termName)
@@ -787,27 +796,6 @@ function toPdfSafeText(value: string) {
     .trim()
 }
 
-function getAttendanceRate(records: Array<{ status: string }>) {
-  const counted = records.filter((record) => record.status !== "PENDING")
-  if (!counted.length) return 0
-
-  const points = counted.reduce((sum, record) => {
-    if (record.status === "PRESENT") return sum + 1
-    if (record.status === "LATE") return sum + 0.5
-    if (
-      record.status === "EXCUSED" ||
-      record.status === "SICK_LEAVE" ||
-      record.status === "OFFICIAL_ABSENCE"
-    ) {
-      return sum + 1
-    }
-    if (record.status === "EARLY_LEAVE") return sum + 0.75
-    return sum
-  }, 0)
-
-  return (points / counted.length) * 100
-}
-
 function getLessonCompletion(
   lessons: Array<{ videoProgress: Array<{ completed: boolean }> }>
 ) {
@@ -837,32 +825,6 @@ function getAssignmentSummary(
   return possible
     ? `${earned.toFixed(1)}/${possible.toFixed(1)}`
     : `${submitted}/${assignments.length}`
-}
-
-function getQuizSummary(
-  quizzes: Array<{
-    attempts: Array<{ score: { toString(): string } | null; submittedAt: Date | null }>
-    pointsPossible: { toString(): string } | null
-    questions: Array<{ points: { toString(): string } }>
-  }>
-) {
-  if (!quizzes.length) return "0/0"
-
-  const earned = quizzes.reduce((sum, quiz) => {
-    const best = quiz.attempts
-      .filter((attempt) => attempt.submittedAt)
-      .sort((a, b) => Number(b.score ?? 0) - Number(a.score ?? 0))[0]
-    return sum + Number(best?.score ?? 0)
-  }, 0)
-  const possible = quizzes.reduce((sum, quiz) => {
-    if (quiz.pointsPossible) return sum + Number(quiz.pointsPossible)
-    return (
-      sum +
-      quiz.questions.reduce((questionSum, question) => questionSum + Number(question.points), 0)
-    )
-  }, 0)
-
-  return possible ? `${earned.toFixed(1)}/${possible.toFixed(1)}` : `0/${quizzes.length}`
 }
 
 function formatGradeScore(

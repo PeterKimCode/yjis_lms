@@ -8,8 +8,8 @@ import { AssessmentAttachments } from "@/modules/files/assessment-attachments"
 import { assessmentTypeLabel } from "./assessment-types"
 import { formatDateTimeInTimeZone } from "@/lib/timezone"
 import { QuizEditor } from "./quiz-editor"
-import { assessmentAvailability } from "./availability"
-import { useActionState, useState } from "react"
+import { assessmentAvailability, assessmentAttemptDeadline } from "./availability"
+import { useActionState, useEffect, useRef, useState } from "react"
 
 import { ActionFeedback } from "@/components/action-feedback"
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button"
@@ -27,6 +27,7 @@ import { initialQuizActionState } from "@/modules/quizzes/action-state"
 import {
   archiveAssessment,
   gradeQuizAnswer,
+  startTimedAssessment,
   submitQuiz
 } from "@/modules/quizzes/actions"
 import {
@@ -53,6 +54,8 @@ export type QuizPanelValue = {
   showResultsToStudents: boolean
   shuffleQuestions: boolean
   attachments: { id: string; name: string }[]
+  questionCount?: number
+  questionPoints?: number
   questions: QuestionValue[]
   attempts: AttemptValue[]
 }
@@ -87,6 +90,7 @@ type AttemptValue = {
   studentName: string
   studentEmail: string | null
   attemptNumber: number
+  startedAt: string
   submittedAt: string | null
   score: string | null
   gradedAt: string | null
@@ -223,7 +227,25 @@ export function StudentAssessmentPaper({
   preview?: boolean
 }) {
   const [retaking, setRetaking] = useState(false)
-  const canRetake = Boolean(attempt?.submittedAt) && availabilityLabel(quiz, now) === "Available"
+  const [startState, startAction, starting] = useActionState(startTimedAssessment, initialQuizActionState)
+  const [liveNow, setLiveNow] = useState(now)
+  const inProgress = attempt && !attempt.submittedAt ? attempt : null
+  const deadline = inProgress ? assessmentAttemptDeadline(quiz, inProgress.startedAt) : null
+  const deadlineMs = deadline?.getTime()
+  const remaining = deadlineMs === undefined ? null : Math.max(0, Math.ceil((deadlineMs - new Date(liveNow).getTime()) / 1000))
+  const active = inProgress && (deadlineMs === undefined || new Date(liveNow).getTime() <= deadlineMs) ? inProgress : null
+  const wasTimed = Boolean(quiz.timeLimitMinutes || active)
+  const available = availabilityLabel(quiz, liveNow, active ? 1 : 0)
+  const canRetake = Boolean(attempt?.submittedAt) && available === "Available"
+
+  useEffect(() => {
+    if (deadlineMs === undefined) return
+    const elapsedFrom = performance.now()
+    const checkedAt = new Date(now).getTime()
+    const update = () => setLiveNow(new Date(checkedAt + performance.now() - elapsedFrom).toISOString())
+    const timer = window.setInterval(update, 1000)
+    return () => window.clearInterval(timer)
+  }, [deadlineMs, now])
   return (
     <div className="space-y-4 text-sm">
       {preview ? (
@@ -240,7 +262,7 @@ export function StudentAssessmentPaper({
           Recorded score: {quiz.legacyScore.score} / {quiz.legacyScore.possible}
         </p>
       ) : null}
-      {attempt && !preview && !retaking ? (
+      {attempt?.submittedAt && !preview && !retaking ? (
         <>
         {
         shouldShowQuizResults(quiz) && attempt.gradedAt ? (
@@ -252,7 +274,30 @@ export function StudentAssessmentPaper({
         {canRetake ? <Button type="button" variant="outline" onClick={() => setRetaking(true)}>Start next attempt</Button> : null}
         </>
       ) : (
-        <QuizAttemptForm quiz={quiz} now={now} preview={preview} />
+        !preview && wasTimed && !active && (!inProgress || !quiz.questions.length) ? (
+          <form action={startAction} className="space-y-2">
+            <input type="hidden" name="quizId" value={quiz.id} />
+            {inProgress && remaining === 0 ? <p role="status">This attempt has expired.</p> : null}
+            {quiz.timeLimitMinutes ? <p>Time limit {quiz.timeLimitMinutes} minutes</p> : null}
+            <Button type="submit" disabled={starting || available !== "Available"}>
+              {starting ? "Starting..." : available === "Available" ? "Start timed assessment" : available}
+            </Button>
+            <ActionFeedback state={startState} />
+          </form>
+        ) : (
+          <>
+            {active && remaining !== null ? <p className="font-medium tabular-nums">Time remaining {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, "0")}</p> : null}
+            <QuizAttemptForm quiz={quiz} now={liveNow} preview={preview} attemptId={inProgress?.id}
+              expired={Boolean(inProgress && !active)} />
+            {inProgress && !active && available === "Available" ? (
+              <form action={startAction} className="space-y-2">
+                <input type="hidden" name="quizId" value={quiz.id} />
+                <Button type="submit" disabled={starting}>Start next timed attempt</Button>
+                <ActionFeedback state={startState} />
+              </form>
+            ) : null}
+          </>
+        )
       )}
     </div>
   )
@@ -302,102 +347,74 @@ export function QuizManagePanel({
 }
 
 function QuizAttemptForm({
-  quiz,
-  now,
-  preview = false
+  quiz, now, preview = false, attemptId, expired = false,
 }: {
   quiz: QuizPanelValue
   now: string
   preview?: boolean
+  attemptId?: string
+  expired?: boolean
 }) {
-  const [state, formAction, pending] = useActionState(
-    submitQuiz,
-    initialQuizActionState
-  )
-  const blocked =
-    !quiz.questions.length || availabilityLabel(quiz, now) !== "Available"
+  const [state, formAction, pending] = useActionState(submitQuiz, initialQuizActionState)
+  const [answers, setAnswers] = useState<Record<string, string>>({})
+  const formRef = useRef<HTMLFormElement>(null)
+  const availability = availabilityLabel(quiz, now, attemptId ? 1 : 0)
+  const blocked = expired || !quiz.questions.length || availability !== "Available"
+
+  useEffect(() => {
+    if (!state.fieldErrors) return
+    formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+  }, [state])
+
+  if (blocked && !preview && !quiz.questions.length) {
+    return <p className="text-sm text-muted-foreground">{availability}</p>
+  }
 
   return (
-    <form
-      action={preview ? undefined : formAction}
-      onSubmit={preview ? (event) => event.preventDefault() : undefined}
-      className="space-y-4"
-    >
+    <form ref={formRef} action={preview ? undefined : formAction}
+      onSubmit={preview ? (event) => event.preventDefault() : undefined} className="space-y-4">
       <input name="quizId" type="hidden" value={quiz.id} />
+      {attemptId ? <input name="attemptId" type="hidden" value={attemptId} /> :
+        <input name="expectedAttemptNumber" type="hidden" value={1 + quiz.attempts.reduce((last, attempt) => Math.max(last, attempt.attemptNumber), 0)} />}
       {quiz.questions.map((question) => (
-        <QuestionInput key={question.id} question={question} />
+        <QuestionInput key={question.id} question={question} value={answers[question.id] ?? ""}
+          onChange={(value) => setAnswers((values) => ({ ...values, [question.id]: value }))}
+          error={state.fieldErrors?.[question.id] ?? state.fieldErrors?.[`answer_${question.id}`]} />
       ))}
       <ActionFeedback state={state} />
-      {blocked && !preview ? (
-        <p className="text-sm text-destructive">
-          {!quiz.questions.length
-            ? "No answer fields are available yet."
-            : availabilityLabel(quiz, now)}
-        </p>
-      ) : null}
+      {blocked && !preview ? <p className="text-sm text-destructive">{expired ? "The time limit for this attempt has ended." : availability}</p> : null}
       <Button size="sm" type="submit" disabled={preview || pending || blocked}>
-        {preview
-          ? "Preview only"
-          : pending
-            ? "Submitting..."
-            : "Submit answers"}
+        {preview ? "Preview only" : pending ? "Submitting..." : "Submit answers"}
       </Button>
     </form>
   )
 }
 
-function QuestionInput({ question }: { question: QuestionValue }) {
+function QuestionInput({ question, value, onChange, error }: {
+  question: QuestionValue
+  value: string
+  onChange: (value: string) => void
+  error?: string
+}) {
+  const name = `answer_${question.id}`
+  const choices = question.type === "TRUE_FALSE" ? [{ id: "true", text: "True" }, { id: "false", text: "False" }] : question.options
+  const validation = { "aria-invalid": Boolean(error), "aria-describedby": error ? `${name}-error` : undefined }
   return (
-    <div className="space-y-2 rounded-md border p-3">
-      <div className="text-sm font-medium">
-        {question.prompt}{" "}
-        <span className="text-muted-foreground">({question.points} pts)</span>
-      </div>
-      {question.type === "MULTIPLE_CHOICE"
-        ? question.options.map((option) => (
-            <label className="flex gap-2 text-sm" key={option.id}>
-              <input
-                name={`answer_${question.id}`}
-                type="radio"
-                value={option.id}
-                required
-              />
-              {option.text}
-            </label>
-          ))
-        : null}
-      {question.type === "TRUE_FALSE" ? (
-        <div className="flex gap-4">
-          <label className="flex gap-2 text-sm">
-            <input
-              name={`answer_${question.id}`}
-              type="radio"
-              value="true"
-              required
-            />
-            True
-          </label>
-          <label className="flex gap-2 text-sm">
-            <input
-              name={`answer_${question.id}`}
-              type="radio"
-              value="false"
-              required
-            />
-            False
-          </label>
-        </div>
-      ) : null}
-      {["SHORT_ANSWER", "ESSAY"].includes(question.type) ? (
-        <Textarea
-          aria-label={question.prompt}
-          className={question.type === "ESSAY" ? "min-h-40" : "min-h-20"}
-          name={`answer_${question.id}`}
-          required
-          rows={question.type === "ESSAY" ? 5 : 2}
-        />
-      ) : null}
-    </div>
+    <fieldset className="min-w-0 space-y-2 rounded-md border p-3">
+      <legend className="max-w-full wrap-break-word px-1 text-sm font-medium">
+        {question.prompt} <span className="text-muted-foreground">({question.points} pts)</span>
+      </legend>
+      {question.type === "MULTIPLE_CHOICE" || question.type === "TRUE_FALSE" ? choices.map((option) => (
+        <label className="flex gap-2 text-sm" key={option.id}>
+          <input name={name} type="radio" value={option.id} checked={value === option.id}
+            onChange={() => onChange(option.id)} required {...validation} />
+          {option.text}
+        </label>
+      )) : <Textarea aria-label={question.prompt} name={name} value={value} onChange={(event) => onChange(event.target.value)}
+        className={question.type === "ESSAY" ? "min-h-40" : "min-h-20"}
+        required rows={question.type === "ESSAY" ? 5 : 2} {...validation} />}
+      {error ? <p id={`${name}-error`} role="alert" className="text-sm text-destructive">{error}</p> : null}
+    </fieldset>
   )
 }
 
@@ -508,13 +525,11 @@ function StudentResult({
   )
 }
 
-function availabilityLabel(quiz: QuizPanelValue, now: string) {
+function availabilityLabel(quiz: QuizPanelValue, now: string, activeCount = 0) {
   if (!quiz.isPublished) return "Not published"
-  return assessmentAvailability(quiz, quiz.attempts.length, quiz.questions.length, new Date(now))
+  return assessmentAvailability(quiz, quiz.attempts.length - activeCount, quiz.questionCount ?? quiz.questions.length, new Date(now))
 }
 
 function totalPoints(quiz: QuizPanelValue) {
-  return quiz.questions
-    .reduce((total, question) => total + Number(question.points), 0)
-    .toFixed(2)
+  return (quiz.questionPoints ?? quiz.questions.reduce((total, question) => total + Number(question.points), 0)).toFixed(2)
 }

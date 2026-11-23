@@ -6,3 +6,13 @@ export function assessmentAvailability(quiz: Schedule, attempts: number, questio
   if (attempts >= (quiz.maxAttempts ?? 1)) return "Maximum attempts reached"
   return "Available"
 }
+
+export function assessmentAttemptDeadline(
+  quiz: { closesAt: Date | string | null; timeLimitMinutes: number | null },
+  startedAt: Date | string
+) {
+  const closed = quiz.closesAt ? new Date(quiz.closesAt).getTime() : Infinity
+  const timed = quiz.timeLimitMinutes ? new Date(startedAt).getTime() + quiz.timeLimitMinutes * 60_000 : Infinity
+  const deadline = Math.min(closed, timed)
+  return Number.isFinite(deadline) ? new Date(deadline) : null
+}

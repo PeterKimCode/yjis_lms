@@ -1,8 +1,10 @@
 import { UserRole } from "@prisma/client"
+import { adminRoles } from "./scope-rules"
 
 export const selectableUserRoles = [
   UserRole.SUPER_ADMIN,
   UserRole.SCHOOL_ADMIN,
+  UserRole.ACADEMIC_STAFF,
   UserRole.INSTRUCTOR,
   UserRole.STUDENT,
   UserRole.PARENT,
@@ -20,6 +22,6 @@ export function getSelectableUserRoles({
   return selectableUserRoles.filter(
     (role) =>
       canManageAdminRoles ||
-      (role !== UserRole.SUPER_ADMIN && role !== UserRole.SCHOOL_ADMIN)
+      !adminRoles.includes(role)
   )
 }

@@ -35,9 +35,9 @@ type GradingPolicyRecord = {
 } | null
 
 export async function resolvePolicies(
-  context: PolicyContext
+  context: PolicyContext,
+  prisma: Prisma.TransactionClient = getPrismaClient()
 ): Promise<ResolvedPolicies> {
-  const prisma = getPrismaClient()
   const [attendancePolicy, videoPolicy, gradingPolicy, gradingScale] =
     await Promise.all([
       findScopedPolicy(context, (where) =>

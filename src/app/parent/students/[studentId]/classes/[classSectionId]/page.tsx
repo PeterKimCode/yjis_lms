@@ -12,7 +12,8 @@ import { getAttendanceSummary } from "@/modules/attendance/summary"
 import { AttendanceBadge } from "@/modules/attendance/status-display"
 import { getSubmissionStatus } from "@/modules/assignments/status"
 import { DashboardPage, SectionBlock, SimpleTable, TableCell, TableRow } from "@/modules/dashboards/components"
-import { formatDateTime, getClassSectionDetail, getAttendancePolicyForClassSection } from "@/modules/dashboards/data"
+import { resolvePolicies } from "@/modules/policies/resolve"
+import { getClassSectionDetail } from "@/modules/dashboards/data"
 import { InstructorClassTabs } from "@/modules/dashboards/instructor-class-tabs"
 import { resolveInstructorClassSelection } from "@/modules/dashboards/instructor-class-navigation"
 import { shouldShowQuizResults, getQuizAttemptStatus } from "@/modules/quizzes/status"
@@ -35,8 +36,8 @@ export default async function ParentClassPage({ params, searchParams }: {
   const selection = resolveInstructorClassSelection(query.tab, query.view)
   const path = `/parent/students/${studentId}/classes/${classSectionId}`
   const records = section.attendanceSessions.flatMap((session) => session.records.filter((record) => record.studentId === studentId))
-  const policy = await getAttendancePolicyForClassSection({ organizationId: section.organizationId, campusId: section.campusId, classSectionId })
-  const attendance = getAttendanceSummary(records, policy)
+  const policies = await resolvePolicies({ organizationId: section.organizationId, campusId: section.campusId, classSectionId })
+  const attendance = getAttendanceSummary(records, policies.attendance)
 
   return <DashboardPage title={section.name} description={`${relation.student.name} · ${section.course.title} · ${section.term?.name ?? "No term"}`}>
     <InstructorClassTabs classSectionId={classSectionId} basePath={path} selection={selection}
@@ -51,7 +52,7 @@ export default async function ParentClassPage({ params, searchParams }: {
       <SimpleTable empty="No class sessions yet." headers={["Title", "Starts", "Mode", "Location"]} rows={section.sessions.map((session) => <TableRow key={session.id}><TableCell>{session.title ?? "Class session"}</TableCell><TableCell>{formatDateTimeInTimeZone(session.startsAt, section.organization.timezone)}</TableCell><TableCell>{session.deliveryMode}</TableCell><TableCell>{session.location ?? "-"}</TableCell></TableRow>)} />
     </SectionBlock> : null}
     {selection.section === "attendance" ? <SectionBlock id="attendance" title="Attendance">
-      <p className="mb-4 text-sm text-muted-foreground">Attendance rate: {attendance.attendanceRate.toFixed(1)}% · Present: {attendance.presentCount} · Late: {attendance.lateCount} · Absent: {attendance.absentCount}</p>
+      <p className="mb-4 text-sm text-muted-foreground">Attendance rate: {attendance.totalSessions ? `${attendance.attendanceRate.toFixed(1)}%` : "No records"} · Present: {attendance.presentCount} · Late: {attendance.lateCount} · Absent: {attendance.absentCount}</p>
       <SimpleTable empty="No attendance records yet." headers={["Session", "Date", "Status", "Note"]} rows={section.attendanceSessions.flatMap((session) => session.records.filter((record) => record.studentId === studentId).map((record) => (
         <TableRow key={record.id}>
           <TableCell>{session.title ?? session.classSession?.title ?? "Attendance"}</TableCell>
@@ -64,13 +65,14 @@ export default async function ParentClassPage({ params, searchParams }: {
     {selection.section === "assignments" ? <SectionBlock id="assignments" title="Assignments">
       <SimpleTable empty="No assignments yet." headers={["Title", "Due", "Status", "Score"]} rows={section.assignments.map((assignment) => {
         const submission = assignment.submissions.find((item) => item.studentId === studentId)
-        return <TableRow key={assignment.id}><TableCell>{assignment.title}</TableCell><TableCell>{formatDateTime(assignment.dueAt)}</TableCell><TableCell>{getSubmissionStatus({ dueAt: assignment.dueAt, score: submission?.score, submittedAt: submission?.submittedAt })}</TableCell><TableCell>{submission?.score?.toString() ?? "-"}/{assignment.pointsPossible?.toString() ?? "-"}</TableCell></TableRow>
+        return <TableRow key={assignment.id}><TableCell>{assignment.title}</TableCell><TableCell>{formatDateTimeInTimeZone(assignment.dueAt, section.organization.timezone)}</TableCell><TableCell>{getSubmissionStatus({ dueAt: assignment.dueAt, score: submission?.score, submittedAt: submission?.submittedAt })}</TableCell><TableCell>{submission?.score?.toString() ?? "-"}/{assignment.pointsPossible?.toString() ?? "-"}</TableCell></TableRow>
       })} />
     </SectionBlock> : null}
     {selection.section === "quizzes" ? <SectionBlock id="quizzes" title="Exams / Quiz">
       <SimpleTable empty="No assessments yet." headers={["Title", "Type", "Starts", "Ends", "Status", "Score"]} rows={section.quizzes.map((quiz) => {
         const attempt = quiz.attempts.find((item) => item.studentId === studentId)
-        return <TableRow key={quiz.id}><TableCell>{quiz.title}</TableCell><TableCell>{assessmentTypeLabel(quiz.assessmentType)}</TableCell><TableCell>{formatDateTimeInTimeZone(quiz.opensAt,section.organization.timezone)}</TableCell><TableCell>{formatDateTimeInTimeZone(quiz.closesAt,section.organization.timezone)}</TableCell><TableCell>{attempt ? getQuizAttemptStatus(attempt) : assessmentAvailability(quiz, quiz.attempts.filter((item) => item.studentId === studentId).length, quiz.questions.length)}</TableCell><TableCell>{attempt && shouldShowQuizResults(quiz) && getQuizAttemptStatus(attempt) === "Graded" ? attempt.score?.toString() ?? "-" : attempt ? shouldShowQuizResults(quiz) ? "Results are not available yet" : "Results hidden" : "-"}</TableCell></TableRow>
+        const showResults = policies.gradeVisibility.showQuizResultsImmediately && shouldShowQuizResults(quiz)
+        return <TableRow key={quiz.id}><TableCell>{quiz.title}</TableCell><TableCell>{assessmentTypeLabel(quiz.assessmentType)}</TableCell><TableCell>{formatDateTimeInTimeZone(quiz.opensAt,section.organization.timezone)}</TableCell><TableCell>{formatDateTimeInTimeZone(quiz.closesAt,section.organization.timezone)}</TableCell><TableCell>{attempt ? getQuizAttemptStatus(attempt) : assessmentAvailability(quiz, quiz.attempts.filter((item) => item.studentId === studentId).length, quiz.questions.length)}</TableCell><TableCell>{attempt && showResults && getQuizAttemptStatus(attempt) === "Graded" ? attempt.score?.toString() ?? "-" : attempt ? showResults ? "Results are not available yet" : "Results hidden" : "-"}</TableCell></TableRow>
       })} />
     </SectionBlock> : null}
     {selection.section === "grades" ? <SectionBlock id="grades" title="Grades">

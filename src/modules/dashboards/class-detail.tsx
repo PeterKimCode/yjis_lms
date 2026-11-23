@@ -64,6 +64,9 @@ import {
   type ModuleGradeWeights,
   type GradebookPanelValue,
 } from "@/modules/grades/gradebook-panel"
+import { calculateModuleScores } from "@/modules/grades/module-scores"
+import { assessmentAttemptDeadline } from "@/modules/quizzes/availability"
+import type { AttendancePolicyValue } from "@/modules/policies/types"
 import { resolvePolicies } from "@/modules/policies/resolve"
 
 type ClassSectionDetailMode = "instructor" | "student"
@@ -428,7 +431,7 @@ export async function ClassSectionDetail({
           id="attendance"
           meta={
             <SectionBadge>
-              {attendanceSummary.attendanceRate.toFixed(1)}% rate
+              {attendanceSummary.totalSessions ? `${attendanceSummary.attendanceRate.toFixed(1)}% rate` : "No records"}
             </SectionBadge>
           }
           title="Attendance"
@@ -453,7 +456,7 @@ export async function ClassSectionDetail({
               />
               <AttendanceStat
                 label="Attendance rate"
-                value={`${attendanceSummary.attendanceRate.toFixed(1)}%`}
+                value={attendanceSummary.totalSessions ? `${attendanceSummary.attendanceRate.toFixed(1)}%` : "No records"}
               />
             </div>
             {mode === "instructor" ? (
@@ -606,7 +609,7 @@ export async function ClassSectionDetail({
           <AssignmentPanel
             assignments={section.assignments.map(assignment=>toAssignmentPanelValue(assignment,section.organization.timezone))}
             classSectionId={section.id}
-            defaultAcceptsLate={policies.assignment.allowLateSubmissionDefault}
+            policy={policies.assignment}
             mode={mode}
             now={new Date().toISOString()}
             userId={userId}
@@ -623,7 +626,46 @@ export async function ClassSectionDetail({
             classSectionId={section.id}
             mode={mode}
             now={new Date().toISOString()}
-            quizzes={section.quizzes.map(quiz=>{const value=toQuizPanelValue(quiz,section.organization.timezone); const legacyItems=section.gradeItems.filter(item=>section.exams.some(exam=>exam.id===item.examId && exam.quizId===quiz.id)); const ownLegacy=legacyItems.flatMap(item=>item.scores.filter(score=>score.studentId===userId).map(score=>({score:Number(score.score),possible:Number(item.pointsPossible)}))); if(ownLegacy.length) value.legacyScore={score:String(ownLegacy.reduce((sum,entry)=>sum+entry.score,0)),possible:String(ownLegacy.reduce((sum,entry)=>sum+entry.possible,0))}; if(mode!=="instructor" && !(quiz.showResultsToStudents && quiz.attempts.some(a=>a.studentId===userId && a.gradedAt))) {value.questions=value.questions.map(q=>({...q,answerKey:null,explanation:null,options:q.options.map(o=>({...o,isCorrect:false}))}))} return value})}
+            quizzes={section.quizzes.map((quiz) => {
+              const value = toQuizPanelValue(quiz, section.organization.timezone)
+              if (mode === "instructor") return value
+              const schoolAllowsResults = policies.gradeVisibility.showQuizResultsImmediately
+              value.showResultsToStudents = value.showResultsToStudents && schoolAllowsResults
+              const canReview = value.showResultsToStudents && value.attempts.some((attempt) => attempt.gradedAt)
+              const current = value.attempts.find((attempt) => !attempt.submittedAt)
+              const now = new Date()
+              const deadline = current ? assessmentAttemptDeadline(quiz, current.startedAt) : null
+              const active = current && (!deadline || now <= deadline)
+              const beforeOpening = quiz.opensAt && now < quiz.opensAt
+              value.questionCount = value.questions.length
+              value.questionPoints = value.questions.reduce((total, question) => total + Number(question.points), 0)
+              if (beforeOpening || (quiz.timeLimitMinutes && !active && !canReview)) {
+                value.attachments = []
+                value.questions = []
+              } else if (!canReview) {
+                value.questions = value.questions.map((question) => ({
+                  ...question, answerKey: null, explanation: null,
+                  options: question.options.map((option) => ({ ...option, isCorrect: false })),
+                }))
+              }
+              value.attempts = value.attempts.map((attempt) =>
+                value.showResultsToStudents && attempt.gradedAt ? attempt :
+                  { ...attempt, score: null, answers: [], gradedAt: null }
+              )
+              if (value.showResultsToStudents) {
+                const legacyItems = section.gradeItems.filter((item) =>
+                  section.exams.some((exam) => exam.id === item.examId && exam.quizId === quiz.id)
+                )
+                const own = legacyItems.flatMap((item) => item.scores.filter((score) => score.studentId === userId).map((score) => ({
+                  score: Number(score.score), possible: Number(item.pointsPossible),
+                })))
+                if (own.length) value.legacyScore = {
+                  score: String(own.reduce((sum, entry) => sum + entry.score, 0)),
+                  possible: String(own.reduce((sum, entry) => sum + entry.possible, 0)),
+                }
+              }
+              return value
+            })}
             userId={userId}
           />
         </SectionBlock>) : null}
@@ -638,7 +680,7 @@ export async function ClassSectionDetail({
             classSectionId={section.id}
             mode={mode}
             userId={userId}
-            value={toGradebookPanelValue(section)}
+            value={toGradebookPanelValue(section, policies.attendance)}
           />
         </SectionBlock>) : null}
 
@@ -991,6 +1033,7 @@ function toQuizPanelValue(
       studentName: attempt.student.name,
       studentEmail: attempt.student.email,
       attemptNumber: attempt.attemptNumber,
+      startedAt: attempt.startedAt.toISOString(),
       submittedAt: attempt.submittedAt?.toISOString() ?? null,
       score: attempt.score?.toString() ?? null,
       gradedAt: attempt.gradedAt?.toISOString() ?? null,
@@ -1019,7 +1062,8 @@ function getQuestionExplanation(rubric: unknown) {
 }
 
 function toGradebookPanelValue(
-  section: NonNullable<Awaited<ReturnType<typeof getClassSectionDetail>>>
+  section: NonNullable<Awaited<ReturnType<typeof getClassSectionDetail>>>,
+  attendancePolicy: AttendancePolicyValue
 ): GradebookPanelValue {
   return {
     categories: section.gradeCategories.map((category) => ({
@@ -1062,7 +1106,7 @@ function toGradebookPanelValue(
         gradedAt: score.gradedAt?.toISOString() ?? null,
       })),
     })),
-    moduleBreakdowns: getModuleBreakdowns(section),
+    moduleBreakdowns: getModuleBreakdowns(section, attendancePolicy),
     moduleWeights: getModuleWeights(section.gradingConfig),
     sourceOptions: {
       assignments: section.assignments.map((assignment) => ({
@@ -1096,12 +1140,20 @@ function getModuleWeights(
 }
 
 function getModuleBreakdowns(
-  section: NonNullable<Awaited<ReturnType<typeof getClassSectionDetail>>>
+  section: NonNullable<Awaited<ReturnType<typeof getClassSectionDetail>>>,
+  attendancePolicy: AttendancePolicyValue
 ) {
   const weights = getModuleWeights(section.gradingConfig)
 
   return section.enrollments.map((enrollment) => {
-    const scores = getStudentModuleScores(section, enrollment.studentId)
+    const moduleScores = calculateModuleScores(section, enrollment.studentId, attendancePolicy)
+    const scores = {
+      lessonsScore: moduleScores.lessonsScore.toNumber(),
+      attendanceScore: moduleScores.attendanceScore.toNumber(),
+      assignmentsScore: moduleScores.assignmentsScore.toNumber(),
+      quizzesScore: moduleScores.quizzesScore.toNumber(),
+      examsScore: moduleScores.examsScore.toNumber(),
+    }
     const contributions = {
       lessonsContribution: (scores.lessonsScore * Number(weights.lessonsWeight)) / 100,
       attendanceContribution:
@@ -1131,105 +1183,6 @@ function getModuleBreakdowns(
       totalScore: formatPercent(totalScore),
     }
   })
-}
-
-function getStudentModuleScores(
-  section: NonNullable<Awaited<ReturnType<typeof getClassSectionDetail>>>,
-  studentId: string
-) {
-  const now = new Date()
-  const publishedLessons = section.lessons.filter((lesson) => lesson.isPublished)
-  const completedLessons = publishedLessons.filter((lesson) =>
-    lesson.videoProgress.some(
-      (progress) => progress.studentId === studentId && progress.completed
-    )
-  ).length
-  const lessonsScore = publishedLessons.length
-    ? (completedLessons / publishedLessons.length) * 100
-    : 0
-
-  const attendanceRecords = section.attendanceSessions.flatMap((session) =>
-    session.records.filter((record) => record.studentId === studentId)
-  )
-  const countedAttendance = attendanceRecords.filter(
-    (record) => record.status !== AttendanceStatus.PENDING
-  )
-  const attendanceScore = countedAttendance.length
-    ? countedAttendance.reduce((sum, record) => sum + attendanceStatusPoints(record.status), 0) /
-      countedAttendance.length
-    : 0
-
-  const gradedAssignments = section.assignments.filter(
-    (assignment) =>
-      assignment.dueAt === null ||
-      assignment.dueAt <= now ||
-      assignment.submissions.some((submission) => submission.studentId === studentId)
-  )
-  const assignmentTotals = gradedAssignments.reduce(
-    (totals, assignment) => {
-      const possible = Number(assignment.pointsPossible ?? 100)
-      const submission = assignment.submissions.find(
-        (entry) => entry.studentId === studentId
-      )
-      return {
-        earned: totals.earned + Number(submission?.score ?? 0),
-        possible: totals.possible + possible,
-      }
-    },
-    { earned: 0, possible: 0 }
-  )
-  const assignmentsScore = assignmentTotals.possible
-    ? (assignmentTotals.earned / assignmentTotals.possible) * 100
-    : 0
-
-  const assessmentScore = (category: "quiz" | "exam") => {
-  const quizTotals = section.quizzes.filter(quiz => category === "quiz" ? quiz.assessmentType === "QUIZ" : quiz.assessmentType !== "QUIZ").reduce(
-    (totals, quiz) => {
-      const possible =
-        Number(quiz.pointsPossible ?? 0) ||
-        quiz.questions.reduce((sum, question) => sum + Number(question.points), 0)
-      if (!possible) return totals
-      const best = quiz.attempts
-        .filter((attempt) => attempt.studentId === studentId && attempt.submittedAt)
-        .reduce((current, attempt) => {
-          const score = Number(attempt.score ?? 0)
-          return Math.max(current, score)
-        }, 0)
-      return {
-        earned: totals.earned + best,
-        possible: totals.possible + possible,
-      }
-    },
-    { earned: 0, possible: 0 }
-  )
-  return quizTotals.possible
-    ? (quizTotals.earned / quizTotals.possible) * 100
-    : 0
-
-  }
-  const quizzesScore = assessmentScore("quiz")
-  const examsScore = assessmentScore("exam")
-
-  return {
-    lessonsScore,
-    attendanceScore,
-    assignmentsScore,
-    quizzesScore,
-    examsScore,
-  }
-}
-
-function attendanceStatusPoints(status: AttendanceStatus) {
-  if (status === AttendanceStatus.PRESENT) return 100
-  if (status === AttendanceStatus.LATE) return 50
-  if (
-    status === AttendanceStatus.EXCUSED ||
-    status === AttendanceStatus.SICK_LEAVE ||
-    status === AttendanceStatus.OFFICIAL_ABSENCE
-  ) {
-    return 100
-  }
-  return 0
 }
 
 function formatPercent(value: number) {

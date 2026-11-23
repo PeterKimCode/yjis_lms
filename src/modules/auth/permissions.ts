@@ -20,6 +20,7 @@ type AuthenticatedUser = Pick<
 
 const organizationManagerRoles = new Set<UserRole>([
   UserRole.ORG_ADMIN,
+  UserRole.SCHOOL_ADMIN,
   UserRole.ACADEMIC_STAFF,
 ])
 
@@ -463,8 +464,8 @@ function canManageScopedAcademicData(
       return false
     }
 
-    if (organizationManagerRoles.has(assignment.role)) {
-      return assignment.campusId === null
+    if (organizationManagerRoles.has(assignment.role) && assignment.campusId === null) {
+      return true
     }
 
     if (campusManagerRoles.has(assignment.role)) {
@@ -473,10 +474,6 @@ function canManageScopedAcademicData(
         assignment.campusId !== null &&
         assignment.campusId === campusId
       )
-    }
-
-    if (assignment.role === UserRole.SCHOOL_ADMIN) {
-      return campusId !== null && assignment.campusId === campusId
     }
 
     return false

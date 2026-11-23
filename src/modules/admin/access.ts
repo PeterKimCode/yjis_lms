@@ -1,12 +1,14 @@
 import "server-only"
 
+import { getPrismaClient } from "@/lib/prisma"
+
 import {
+  PermissionError,
   requireAnyRole,
-  requireCampusScope,
-  requireOrganizationScope,
 } from "@/modules/auth/permissions"
 import {
   adminRoles,
+  canAccessAdminScope,
   getAdminAssignments,
   hasSuperAdminRole,
 } from "@/modules/admin/scope-rules"
@@ -65,26 +67,10 @@ export function getUserWhereForAdmin(user: AdminUser) {
   if (isSuperAdmin(user)) return {}
 
   const assignments = getAdminAssignments(user.roleAssignments)
-  const hasOrganizationWideScope = assignments.some((assignment) => !assignment.campusId)
-
-  if (hasOrganizationWideScope) {
-    return {
-      organizationId: {
-        in: [
-          ...new Set(
-            assignments
-              .filter((assignment) => !assignment.campusId)
-              .map((item) => item.organizationId)
-          ),
-        ],
-      },
-    }
-  }
-
   return {
     OR: assignments.map((assignment) => ({
       organizationId: assignment.organizationId,
-      OR: [
+      ...(assignment.campusId ? { OR: [
         {
           roleAssignments: {
             some: {
@@ -118,7 +104,7 @@ export function getUserWhereForAdmin(user: AdminUser) {
             },
           },
         },
-      ],
+      ] } : {}),
     })),
   }
 }
@@ -127,10 +113,9 @@ export async function assertAdminScope(input: {
   organizationId: string
   campusId?: string | null
 }) {
-  await requireAdmin()
-  await requireOrganizationScope(input.organizationId)
-
-  if (input.campusId) {
-    await requireCampusScope(input.campusId)
-  }
+  const admin = await requireAdmin()
+  if (!canAccessAdminScope(admin.roleAssignments, input)) throw new PermissionError()
+  if (input.campusId && !await getPrismaClient().campus.count({
+    where: { id: input.campusId, organizationId: input.organizationId },
+  })) throw new PermissionError()
 }

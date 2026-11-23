@@ -184,6 +184,7 @@ function toQuizPanelValue(quiz: QuizManageData) {
       studentName: attempt.student.name,
       studentEmail: attempt.student.email,
       attemptNumber: attempt.attemptNumber,
+      startedAt: attempt.startedAt.toISOString(),
       submittedAt: attempt.submittedAt?.toISOString() ?? null,
       score: attempt.score?.toString() ?? null,
       gradedAt: attempt.gradedAt?.toISOString() ?? null,

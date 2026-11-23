@@ -110,7 +110,7 @@ async function getRoleClassLinks(
   }
 
   const enrollments = await prisma.enrollment.findMany({
-    where: { studentId: userId },
+    where: { studentId: userId, status: { in: ["ENROLLED", "COMPLETED"] } },
     select: {
       classSection: {
         select: {

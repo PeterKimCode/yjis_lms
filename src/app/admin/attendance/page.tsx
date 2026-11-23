@@ -93,7 +93,7 @@ export default async function AdminAttendancePage({
         <SummaryCard label="Absent" status="ABSENT" value={summary.absentCount} />
         <SummaryCard
           label="Attendance rate"
-          value={`${summary.attendanceRate.toFixed(1)}%`}
+          value={summary.totalSessions ? `${summary.attendanceRate.toFixed(1)}%` : "No records"}
         />
       </div>
       <DataTable

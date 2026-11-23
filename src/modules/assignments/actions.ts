@@ -1,7 +1,7 @@
 "use server"
 
 import { revalidatePath } from "next/cache"
-import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3"
+import { DeleteObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3"
 import { FileVisibility, NotificationType, Prisma, UserRole } from "@prisma/client"
 import { z } from "zod"
 
@@ -12,6 +12,8 @@ import {
   canViewClassSection,
   requireAnyRole,
 } from "@/modules/auth/permissions"
+import { resolvePolicies } from "@/modules/policies/resolve"
+import { submissionBlockReason } from "./status"
 import type { AssignmentActionState } from "@/modules/assignments/action-state"
 import { validateAssignmentAttachment } from "@/modules/files/upload-validation"
 import {
@@ -294,113 +296,86 @@ export async function submitAssignment(
     }
   }
 
-  const enrollment = await prisma.enrollment.findUnique({
-    where: {
-      classSectionId_studentId: {
-        classSectionId: assignment.classSectionId,
-        studentId: student.id,
-      },
-    },
-    select: { id: true },
+  const context = await prisma.classSection.findUniqueOrThrow({
+    where: { id: assignment.classSectionId }, select: { organizationId: true, campusId: true },
   })
+  const { assignment: policy } = await resolvePolicies({ ...context, classSectionId: assignment.classSectionId })
+  const upload = file instanceof File && file.size > 0 ? validateAssignmentAttachment(file) : null
+  if (upload && !upload.ok) return { ok: false, message: upload.message }
 
-  if (!enrollment) {
-    return {
-      ok: false,
-      message: "Only enrolled students can submit assignments.",
+  const bucket = process.env.S3_BUCKET_NAME ?? "lms-files"
+  const objectKey = upload ? [
+    "assignments", assignment.organizationId, assignment.classSectionId, assignment.id, student.id,
+    `${crypto.randomUUID()}-${upload.safeName}`,
+  ].join("/") : null
+  const storage = objectKey ? createS3Client() : null
+  if (storage && objectKey && upload && file instanceof File) {
+    try {
+      await storage.send(new PutObjectCommand({
+        Bucket: bucket, Key: objectKey, Body: Buffer.from(await file.arrayBuffer()), ContentType: upload.contentType,
+      }))
+    } catch (error) {
+      console.error("Assignment attachment upload failed", error)
+      return { ok: false, message: "Could not upload the attachment. Try submitting again." }
     }
   }
 
-  if (
-    assignment.dueAt &&
-    assignment.dueAt.getTime() < Date.now() &&
-    !assignment.acceptsLate
-  ) {
-    return {
-      ok: false,
-      message: "This assignment is closed for submissions.",
-    }
-  }
-
-  if (file instanceof File && file.size > 0) {
-    const validatedFile = validateAssignmentAttachment(file)
-
-    if (!validatedFile.ok) {
-      return { ok: false, message: validatedFile.message }
-    }
-  }
-
-  const submission = await prisma.assignmentSubmission.upsert({
-    where: {
-      assignmentId_studentId: {
-        assignmentId: assignment.id,
-        studentId: student.id,
-      },
-    },
-    update: {
-      content: parsed.data.content,
-      submittedAt: new Date(),
-    },
-    create: {
-      organizationId: assignment.organizationId,
-      assignmentId: assignment.id,
-      studentId: student.id,
-      content: parsed.data.content,
-      submittedAt: new Date(),
-    },
-  })
-
-  if (file instanceof File && file.size > 0) {
-    const upload = validateAssignmentAttachment(file)
-
-    if (!upload.ok) {
-      return { ok: false, message: upload.message }
-    }
-
-    const bucket = process.env.S3_BUCKET_NAME ?? "lms-files"
-    const objectKey = [
-      "assignments",
-      assignment.organizationId,
-      assignment.classSectionId,
-      assignment.id,
-      student.id,
-      `${crypto.randomUUID()}-${upload.safeName}`,
-    ].join("/")
-
-    await createS3Client().send(
-      new PutObjectCommand({
-        Bucket: bucket,
-        Key: objectKey,
-        Body: Buffer.from(await file.arrayBuffer()),
-        ContentType: upload.contentType,
+  const key = { assignmentId: assignment.id, studentId: student.id }
+  const discardUpload = () => storage && objectKey
+    ? storage.send(new DeleteObjectCommand({ Bucket: bucket, Key: objectKey })).catch((error) => {
+        console.error("Could not clean up an unused assignment upload", error)
       })
-    )
-
-    await prisma.fileAsset.updateMany({
-      where: { assignmentSubmissionId: submission.id },
-      data: { assignmentSubmissionId: null },
+    : null
+  let result
+  try {
+    result = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "Assignment" WHERE "id" = ${assignment.id} FOR UPDATE`
+      const [current, enrollment, previous] = await Promise.all([
+        tx.assignment.findUnique({ where: { id: assignment.id }, select: { dueAt: true, acceptsLate: true } }),
+        tx.enrollment.findUnique({
+          where: { classSectionId_studentId: { classSectionId: assignment.classSectionId, studentId: student.id } },
+          select: { status: true },
+        }),
+        tx.assignmentSubmission.findUnique({ where: { assignmentId_studentId: key }, select: { submittedAt: true } }),
+      ])
+      if (!current || enrollment?.status !== "ENROLLED") return { error: "Only currently enrolled students can submit this assignment." }
+      const submittedAt = new Date()
+      const blocked = submissionBlockReason(current, policy, Boolean(previous?.submittedAt), submittedAt)
+      if (blocked) return { error: blocked }
+      const submission = await tx.assignmentSubmission.upsert({
+        where: { assignmentId_studentId: key },
+        update: { content: parsed.data.content, submittedAt, score: null, feedback: null, gradedById: null, gradedAt: null },
+        create: { ...key, organizationId: assignment.organizationId, content: parsed.data.content, submittedAt },
+      })
+      if (objectKey && upload && file instanceof File) {
+        await tx.fileAsset.updateMany({
+          where: { assignmentSubmissionId: submission.id },
+          data: { assignmentSubmissionId: null },
+        })
+        await tx.fileAsset.create({
+          data: {
+            organizationId: assignment.organizationId, classSectionId: assignment.classSectionId,
+            uploadedById: student.id, bucket, objectKey, originalName: upload.safeName, contentType: upload.contentType,
+            byteSize: BigInt(file.size), visibility: FileVisibility.CLASS_SECTION, assignmentSubmissionId: submission.id,
+            metadata: { source: "assignment-submission", assignmentId: assignment.id },
+          },
+        })
+      }
+      return { submission }
     })
-
-    await prisma.fileAsset.create({
-      data: {
-        organizationId: assignment.organizationId,
-        classSectionId: assignment.classSectionId,
-        uploadedById: student.id,
-        bucket,
-        objectKey,
-        originalName: upload.safeName,
-        contentType: upload.contentType,
-        byteSize: BigInt(file.size),
-        visibility: FileVisibility.CLASS_SECTION,
-        assignmentSubmissionId: submission.id,
-        metadata: {
-          source: "assignment-submission",
-          assignmentId: assignment.id,
-        },
-      },
-    })
+  } catch (error) {
+    console.error("Could not save assignment submission", error)
+    // Verify the object is unreferenced before removal in case the connection failed after commit.
+    if (objectKey && !(await prisma.fileAsset.findUnique({
+      where: { bucket_objectKey: { bucket, objectKey } }, select: { id: true },
+    }).then(Boolean).catch(() => true))) await discardUpload()
+    return { ok: false, message: "Could not confirm the submission. Refresh before trying again." }
   }
-
+  if (!result.submission) {
+    await discardUpload()
+    return { ok: false, message: result.error ?? "Could not submit the assignment." }
+  }
+  const { submission } = result
   await notifyClassInstructors(assignment.classSectionId, {
     actionUrl: `/instructor/classes/${assignment.classSectionId}`,
     actorUserId: student.id,
@@ -409,7 +384,7 @@ export async function submitAssignment(
     entityType: "AssignmentSubmission",
     title: `${student.name ?? student.email ?? "A student"} submitted ${assignment.title}`,
     type: NotificationType.ASSIGNMENT_SUBMITTED,
-  })
+  }).catch((error) => console.error("Assignment submission notification failed", error))
 
   revalidatePath(`/student/classes/${assignment.classSectionId}`)
   revalidatePath(`/instructor/classes/${assignment.classSectionId}`)
@@ -458,6 +433,8 @@ export async function gradeSubmission(
       assignment: {
         select: {
           classSectionId: true,
+          dueAt: true,
+          classSection: { select: { organizationId: true, campusId: true } },
           pointsPossible: true,
           title: true,
         },
@@ -483,15 +460,28 @@ export async function gradeSubmission(
     }
   }
 
-  await prisma.assignmentSubmission.update({
-    where: { id: submission.id },
+  const expected = formData.get("submittedAt")
+  if (typeof expected === "string" && expected !== (submission.submittedAt?.toISOString() ?? "")) {
+    return { ok: false, message: "The student resubmitted. Reopen the submission before grading." }
+  }
+  const { assignment } = submission
+  const late = assignment.dueAt && submission.submittedAt && submission.submittedAt > assignment.dueAt
+  const rawScore = new Prisma.Decimal(parsed.data.score)
+  let score = rawScore
+  if (late && formData.get("applyLatePenalty") === "on") {
+    const { assignment: policy } = await resolvePolicies({ ...assignment.classSection, classSectionId: assignment.classSectionId })
+    score = rawScore.mul(100 - policy.latePenaltyPercent).div(100).toDecimalPlaces(2)
+  }
+  const saved = await prisma.assignmentSubmission.updateMany({
+    where: { id: submission.id, submittedAt: submission.submittedAt },
     data: {
-      score: new Prisma.Decimal(parsed.data.score),
+      score,
       feedback: parsed.data.feedback,
       gradedById: instructor.id,
       gradedAt: new Date(),
     },
   })
+  if (!saved.count) return { ok: false, message: "The student resubmitted. Reopen the submission before grading." }
 
   await Promise.all([
     createNotification({

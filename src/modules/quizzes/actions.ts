@@ -12,7 +12,7 @@ import {
   requireAnyRole,
 } from "@/modules/auth/permissions"
 import { validateAssessmentAnswers } from "./answer-validation"
-import { assessmentAvailability } from "./availability"
+import { assessmentAvailability, assessmentAttemptDeadline } from "./availability"
 import { saveEditorQuiz } from "./editor-service"
 import type { QuizActionState } from "@/modules/quizzes/action-state"
 import {
@@ -481,73 +481,114 @@ export async function deleteQuestion(
   return { ok: true, message: "Question deleted." }
 }
 
-export async function submitQuiz(
+function blockedAssessmentMessage(availability: ReturnType<typeof assessmentAvailability>) {
+  if (availability === "Not open yet") return "This assessment is not open yet."
+  if (availability === "Closed") return "This assessment is closed."
+  if (availability === "Maximum attempts reached") return "Maximum attempts reached."
+  return "This assessment is unavailable."
+}
+
+export async function startTimedAssessment(
   _previousState: QuizActionState,
   formData: FormData
 ): Promise<QuizActionState> {
   const student = await requireAnyRole([UserRole.STUDENT])
   const quizId = String(formData.get("quizId") ?? "")
   const prisma = getPrismaClient()
-  const quiz = await prisma.quiz.findUniqueOrThrow({
-    where: { id: quizId },
-    include: {
-      questions: {
-        include: { options: true },
-        orderBy: { sequence: "asc" },
-      },
-      attempts: {
-        where: { studentId: student.id },
-        orderBy: { attemptNumber: "desc" },
-      },
-    },
-  })
-
-  if (quiz.archivedAt || !quiz.questions.length || !quiz.isPublished) return { ok: false, message: "Quiz is not open." }
-  if (!(await canViewClassSection(student.id, quiz.classSectionId))) {
-    throw new Error("Forbidden")
+  const section = await prisma.quiz.findUnique({ where: { id: quizId }, select: { classSectionId: true } })
+  if (!section || !(await canViewClassSection(student.id, section.classSectionId))) {
+    return { ok: false, message: "This assessment is unavailable." }
   }
-
-  const now = new Date()
-  const availability = assessmentAvailability(quiz, quiz.attempts.length, quiz.questions.length, now)
-  if (availability !== "Available") return { ok: false, message: availability === "Not open yet" ? "Quiz is not open yet." : availability === "Closed" ? "Quiz is closed." : availability === "Maximum attempts reached" ? "Maximum attempts reached." : "Quiz is not open." }
-
-  const answerErrors=validateAssessmentAnswers(quiz.questions,formData)
-  if(Object.keys(answerErrors).length) return {ok:false,message:"Check your answers.",fieldErrors:answerErrors}
-  const attemptNumber = (quiz.attempts[0]?.attemptNumber ?? 0) + 1
-  const answers = quiz.questions.map((question) =>
-    gradeAutoAnswer(question, formData)
-  )
-  const score = answers.reduce(
-    (total, answer) => total.plus(answer.score ?? 0),
-    new Prisma.Decimal(0)
-  )
-  const needsManual = answers.some((answer) => answer.score === null)
-
-  await prisma.quizAttempt.create({
-    data: {
-      organizationId: quiz.organizationId,
-      quizId: quiz.id,
-      studentId: student.id,
-      attemptNumber,
-      submittedAt: now,
-      score,
-      gradedAt: needsManual ? null : now,
-      answers: {
-        create: answers.map((answer) => ({
-          questionId: answer.questionId,
-          studentId: student.id,
-          selectedOptionId: answer.selectedOptionId,
-          answerText: answer.answerText,
-          score: answer.score,
-        })),
-      },
-    },
+  const result = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "Quiz" WHERE "id" = ${quizId} FOR UPDATE`
+    const quiz = await tx.quiz.findUnique({
+      where: { id: quizId },
+      include: { _count: { select: { questions: true } }, attempts: { where: { studentId: student.id }, orderBy: { attemptNumber: "desc" } } },
+    })
+    if (!quiz?.timeLimitMinutes) return { ok: false, message: "This assessment does not require a timed start." }
+    const now = new Date()
+    const latest = quiz.attempts[0]
+    const deadline = latest && !latest.submittedAt ? assessmentAttemptDeadline(quiz, latest.startedAt) : null
+    const resume = deadline && now <= deadline
+    const availability = assessmentAvailability(quiz, quiz.attempts.length - (resume ? 1 : 0), quiz._count.questions, now)
+    if (availability !== "Available") return { ok: false, message: blockedAssessmentMessage(availability) }
+    if (!resume) await tx.quizAttempt.create({ data: {
+      organizationId: quiz.organizationId, quizId, studentId: student.id, startedAt: now,
+      attemptNumber: (latest?.attemptNumber ?? 0) + 1,
+    } })
+    return { ok: true, message: "" }
   })
+  if (result.ok) revalidatePath(`/student/classes/${section.classSectionId}`)
+  return result
+}
 
-  revalidatePath(`/student/classes/${quiz.classSectionId}`)
-  revalidatePath(`/instructor/classes/${quiz.classSectionId}`)
-  revalidatePath(`/instructor/classes/${quiz.classSectionId}/quizzes/${quiz.id}`)
-  return { ok: true, message: needsManual ? "Quiz submitted. Manual grading is pending." : "Quiz submitted and graded." }
+export async function submitQuiz(
+  _previousState: QuizActionState,
+  formData: FormData
+): Promise<QuizActionState> {
+  const student = await requireAnyRole([UserRole.STUDENT])
+  const quizId = String(formData.get("quizId") ?? "")
+  const attemptId = String(formData.get("attemptId") ?? "")
+  const expected = formData.get("expectedAttemptNumber")
+  const prisma = getPrismaClient()
+  const section = await prisma.quiz.findUnique({ where: { id: quizId }, select: { classSectionId: true } })
+  if (!section || !(await canViewClassSection(student.id, section.classSectionId))) {
+    return { ok: false, message: "This assessment is unavailable." }
+  }
+  const result = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "Quiz" WHERE "id" = ${quizId} FOR UPDATE`
+    const quiz = await tx.quiz.findUnique({
+      where: { id: quizId },
+      include: {
+        questions: { include: { options: true }, orderBy: { sequence: "asc" } },
+        attempts: { where: { studentId: student.id }, orderBy: { attemptNumber: "desc" } },
+      },
+    })
+    if (!quiz) return { ok: false, message: "This assessment is unavailable." }
+    const now = new Date()
+    const latest = quiz.attempts[0]
+    const active = latest && !latest.submittedAt && attemptId === latest.id ? latest : null
+    const nextAttemptNumber = (latest?.attemptNumber ?? 0) + 1
+    if (!active && typeof expected === "string" && expected !== String(nextAttemptNumber)) {
+      return { ok: false, message: "This attempt was already submitted or changed. Refresh to see its status." }
+    }
+    if ((quiz.timeLimitMinutes || attemptId) && !active) {
+      return { ok: false, message: "Start or reopen the current attempt before submitting." }
+    }
+    const deadline = active ? assessmentAttemptDeadline(quiz, active.startedAt) : null
+    if (deadline && now > deadline) return { ok: false, message: "The time limit for this attempt has ended." }
+    const availability = assessmentAvailability(quiz, quiz.attempts.length - (active ? 1 : 0), quiz.questions.length, now)
+    if (availability !== "Available") return { ok: false, message: blockedAssessmentMessage(availability) }
+
+    const fieldErrors = validateAssessmentAnswers(quiz.questions, formData)
+    if (Object.keys(fieldErrors).length) return { ok: false, message: "Check your answers.", fieldErrors }
+    const answers = quiz.questions.map((question) => gradeAutoAnswer(question, formData))
+    const needsManual = answers.some((answer) => answer.score === null)
+    const submission = {
+      submittedAt: now,
+      score: answers.reduce((total, answer) => total.plus(answer.score ?? 0), new Prisma.Decimal(0)),
+      gradedAt: needsManual ? null : now,
+      answers: { create: answers.map((answer) => ({
+        questionId: answer.questionId, studentId: student.id, selectedOptionId: answer.selectedOptionId,
+        answerText: answer.answerText, score: answer.score,
+      })) },
+    }
+    if (active) {
+      await tx.quizAttempt.update({ where: { id: active.id }, data: submission })
+    } else {
+      await tx.quizAttempt.create({ data: {
+        ...submission, organizationId: quiz.organizationId, quizId, studentId: student.id,
+        attemptNumber: nextAttemptNumber, startedAt: now,
+      } })
+    }
+    return { ok: true, message: needsManual ? "Quiz submitted. Manual grading is pending." : "Quiz submitted and graded." }
+  })
+  if (result.ok) {
+    revalidatePath(`/student/classes/${section.classSectionId}`)
+    revalidatePath(`/instructor/classes/${section.classSectionId}`)
+    revalidatePath(`/instructor/classes/${section.classSectionId}/quizzes/${quizId}`)
+  }
+  return result
 }
 
 const gradeAnswerSchema = z.object({

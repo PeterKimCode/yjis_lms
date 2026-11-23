@@ -97,4 +97,13 @@ assert.equal(
   "ORG_ADMIN should not access another organization"
 )
 
+assert.equal(
+  canAccessAdminScope(
+    [{ role: UserRole.ACADEMIC_STAFF, organizationId: orgA, campusId: campusA }],
+    { organizationId: orgA, campusId: null }
+  ),
+  false,
+  "Campus-scoped staff cannot mutate organization-wide academic resources"
+)
+
 console.log("Admin scope checks passed.")
