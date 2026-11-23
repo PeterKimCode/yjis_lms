@@ -20,7 +20,8 @@ import {
 } from "@/modules/dashboards/data"
 import { StudentDocuments } from "@/modules/documents/student-documents"
 import { effectiveSchoolSchedule, studentCampus } from "@/modules/attendance/school-data"
-import { dailyLabels, minuteLabel, schoolPhase, schoolTime, type DailyStatus } from "@/modules/attendance/school-rules"
+import { minuteLabel, schoolPhase, schoolTime } from "@/modules/attendance/school-rules"
+import { AttendanceBadge } from "@/modules/attendance/status-display"
 import {
   getAttendanceSummary,
 } from "@/modules/attendance/summary"
@@ -121,7 +122,7 @@ export default async function ParentStudentDetailPage({
               {record.attendanceSession.classSection.campus?.name ??
                 "Organization-wide"}
             </TableCell>
-            <TableCell>{record.status}</TableCell>
+            <TableCell><AttendanceBadge status={record.status} /></TableCell>
             <TableCell>
               {formatDateTimeInTimeZone(record.checkedInAt ?? record.createdAt, record.attendanceSession.organization.timezone)}
             </TableCell>
@@ -239,10 +240,9 @@ function SchoolAttendance({ student }: { student: NonNullable<Awaited<ReturnType
   const phase = organization.isActive ? schoolPhase(schedule, time) : "closed-day"
   const today = schoolAttendanceRecords.find((record) => record.schoolDate === time.date)
   const recent = schoolAttendanceRecords.filter((record) => record.schoolDate < time.date).slice(0, 10)
-  const todayStatus = today ? dailyLabels[today.status as DailyStatus] :
-    phase === "setup" ? "School attendance has not been set up yet." :
+  const todayStatus = phase === "setup" ? "School attendance has not been set up yet." :
     phase === "closed-day" ? "No school check-in scheduled today." :
-    phase === "before" ? "School check-in has not opened yet." : dailyLabels.PENDING
+    phase === "before" ? "School check-in has not opened yet." : null
   const checkInTime = (value: Date) => minuteLabel(schoolTime(value, timezone).minute)
 
   return (
@@ -250,9 +250,10 @@ function SchoolAttendance({ student }: { student: NonNullable<Awaited<ReturnType
       <div className="space-y-2">
         <h2 id="school-attendance-heading" className="text-lg font-semibold">School attendance</h2>
         <p className="text-sm text-muted-foreground">Today · {time.date}</p>
-        <p className="text-sm font-medium">
-          {todayStatus}{today?.checkedInAt ? ` · ${checkInTime(today.checkedInAt)}` : ""}
-        </p>
+        <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
+          {today || !todayStatus ? <AttendanceBadge status={today?.status ?? "PENDING"} school /> : todayStatus}
+          {today?.checkedInAt ? checkInTime(today.checkedInAt) : null}
+        </div>
       </div>
       {recent.length ? (
         <div className="space-y-2">
@@ -263,7 +264,7 @@ function SchoolAttendance({ student }: { student: NonNullable<Awaited<ReturnType
             rows={recent.map((record) => (
               <TableRow key={record.id}>
                 <TableCell>{record.schoolDate}</TableCell>
-                <TableCell>{dailyLabels[record.status as DailyStatus]}</TableCell>
+                <TableCell><AttendanceBadge status={record.status} school /></TableCell>
                 <TableCell>{record.checkedInAt ? checkInTime(record.checkedInAt) : "-"}</TableCell>
               </TableRow>
             ))}

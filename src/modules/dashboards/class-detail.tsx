@@ -5,6 +5,7 @@ import Link from "next/link"
 import { Fragment, type ReactNode } from "react"
 import { CheckCircle2 } from "lucide-react"
 import { AttendanceStatus, DeliveryMode } from "@prisma/client"
+import { AttendanceBadge } from "@/modules/attendance/status-display"
 
 import { Button } from "@/components/ui/button"
 import { FormDialog } from "@/components/form-dialog"
@@ -17,7 +18,6 @@ import {
   OpenButton,
   SectionBlock,
   SimpleTable,
-  StatusBadge,
   TableCell,
   TableRow,
 } from "@/modules/dashboards/components"
@@ -586,7 +586,7 @@ export async function ClassSectionDetail({
                         </TableCell>
                         <TableCell>{classTime(attendance.takenAt)}</TableCell>
                         <TableCell>
-                          <StatusBadge value={record.status} />
+                          <AttendanceBadge status={record.status} />
                         </TableCell>
                         <TableCell>{record.note ?? "-"}</TableCell>
                       </TableRow>

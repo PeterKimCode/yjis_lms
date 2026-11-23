@@ -6,7 +6,8 @@ import { getPrismaClient } from "@/lib/prisma"
 import { AttendanceQrScanner } from "@/modules/attendance/qr-scanner"
 import { recordSchoolAttendanceQr } from "@/modules/attendance/school-actions"
 import { getSchoolAttendanceDay, getSchoolAttendanceScopes, getSchoolSchedules, schoolStudents } from "@/modules/attendance/school-data"
-import { dailyLabels, minuteLabel, schoolScopeKey } from "@/modules/attendance/school-rules"
+import { minuteLabel, schoolScopeKey } from "@/modules/attendance/school-rules"
+import { AttendanceStatusLabel, attendanceStyle, schoolStatusOrder } from "@/modules/attendance/status-display"
 import { StudentQrRefresh } from "@/modules/attendance/student-qr"
 import { reviewScope } from "@/modules/catalog/rules"
 import { MetricCard } from "@/modules/dashboards/components"
@@ -117,10 +118,10 @@ async function SchoolAttendanceOverview({ selected, scopes }: { selected: ScopeC
         </div>
       )}
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-5">
-        {(["PRESENT", "LATE", "PENDING", "ABSENT", "EXCUSED"] as const).map((status) => (
-          <Link key={status} href={`${attendancePath}&status=${status}`} className="rounded-lg border bg-white p-3 hover:border-current">
-            <span className="block text-sm">{dailyLabels[status]}</span>
-            <span className="block text-lg font-semibold">{countsByStatus.get(status) ?? 0}</span>
+        {schoolStatusOrder.map((status) => (
+          <Link key={status} href={`${attendancePath}&status=${status}`} className={`flex flex-col items-start gap-1 rounded-lg border p-3 text-sm hover:underline ${attendanceStyle[status].surface}`}>
+            <AttendanceStatusLabel status={status} school />
+            <span className="text-xl font-bold tabular-nums">{countsByStatus.get(status) ?? 0}</span>
           </Link>
         ))}
       </div>
@@ -133,6 +134,7 @@ async function SchoolAttendanceOverview({ selected, scopes }: { selected: ScopeC
             {phase === "setup" && !scannersOpen ? "Schedule settings" : "Open attendance roster"}
           </Link>
         </Button>
+        <Button asChild variant="outline"><Link href={`${attendancePath}&view=report`}>Attendance reports</Link></Button>
         <StudentQrRefresh label="Refresh attendance" />
       </div>
     </section>

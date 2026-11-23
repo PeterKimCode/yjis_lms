@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation"
 import { Camera, ScanLine } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import type { recordSchoolAttendanceQr } from "./school-actions"
-import { dailyLabels } from "./school-rules"
+import type { DailyStatus } from "./school-rules"
+import { AttendanceBadge } from "./status-display"
 import { confirmAttendanceIdentity, inspectAttendanceQr } from "./smart-actions"
 import { qrPrefix } from "./smart-shared"
 
@@ -20,6 +21,7 @@ export function AttendanceQrScanner({ classSessionId, recordAction }: ScannerPro
   const [camera, setCamera] = useState(false)
   const [review, setReview] = useState<Review | null>(null)
   const [message, setMessage] = useState("")
+  const [lastArrival, setLastArrival] = useState<{ studentName: string; status: DailyStatus } | null>(null)
   const [pending, startTransition] = useTransition()
   const automatic = Boolean(recordAction)
 
@@ -47,7 +49,8 @@ export function AttendanceQrScanner({ classSessionId, recordAction }: ScannerPro
       const result = await recordAction(code)
       if (!isActive()) return
       if ("ok" in result) {
-        setMessage(`${result.studentName} · ${dailyLabels[result.status]}`)
+        setLastArrival({ studentName: result.studentName, status: result.status })
+        setMessage("")
       } else {
         setMessage(result.error)
       }
@@ -160,7 +163,7 @@ export function AttendanceQrScanner({ classSessionId, recordAction }: ScannerPro
           <Button variant="outline" onClick={() => { setCamera(false); setMessage("") }}>Stop camera</Button>
         </>
       ) : !review ? (
-        <Button disabled={pending} onClick={() => { setMessage("Starting camera…"); setCamera(true) }}><Camera />Start camera</Button>
+        <Button disabled={pending} onClick={() => { setLastArrival(null); setMessage("Starting camera…"); setCamera(true) }}><Camera />Start camera</Button>
       ) : null}
       {review ? (
         <div className="space-y-3 rounded-lg border bg-background p-4">
@@ -172,7 +175,10 @@ export function AttendanceQrScanner({ classSessionId, recordAction }: ScannerPro
           </div>
         </div>
       ) : null}
-      <p role="status" className="text-sm">{message}</p>
+      <div role="status" className="space-y-2 text-sm">
+        {lastArrival ? <p className="flex flex-wrap items-center gap-2 font-medium"><span className="wrap-break-word">{lastArrival.studentName}</span><AttendanceBadge status={lastArrival.status} school /></p> : null}
+        {message ? <p>{message}</p> : null}
+      </div>
     </section>
   )
 }

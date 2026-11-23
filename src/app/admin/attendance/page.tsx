@@ -1,6 +1,8 @@
 import { getPrismaClient } from "@/lib/prisma"
 import { formatDateTimeInTimeZone } from "@/lib/timezone"
 import { AdminAttendanceTabs } from "@/modules/attendance/admin-tabs"
+import { AttendanceBadge, AttendanceStatusLabel, attendanceStyle } from "@/modules/attendance/status-display"
+import type { AttendanceStatus } from "@prisma/client"
 import {
   getClassSectionWhereForAdmin,
   requireAdmin,
@@ -86,9 +88,9 @@ export default async function AdminAttendancePage({
       <SearchForm q={q} placeholder="Search attendance, classes, students..." />
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <SummaryCard label="Total sessions" value={sessions.length} />
-        <SummaryCard label="Present" value={summary.presentCount} />
-        <SummaryCard label="Late" value={summary.lateCount} />
-        <SummaryCard label="Absent" value={summary.absentCount} />
+        <SummaryCard label="Present" status="PRESENT" value={summary.presentCount} />
+        <SummaryCard label="Late" status="LATE" value={summary.lateCount} />
+        <SummaryCard label="Absent" status="ABSENT" value={summary.absentCount} />
         <SummaryCard
           label="Attendance rate"
           value={`${summary.attendanceRate.toFixed(1)}%`}
@@ -105,7 +107,7 @@ export default async function AdminAttendancePage({
               <div className="font-medium">{row.studentName}</div>
               <div className="text-xs text-muted-foreground">{row.studentEmail}</div>
             </TableCell>
-            <TableCell>{row.status}</TableCell>
+            <TableCell><AttendanceBadge status={row.status} /></TableCell>
             <TableCell>{row.courseName}</TableCell>
             <TableCell>{row.termName}</TableCell>
             <TableCell>{row.campusName}</TableCell>
@@ -120,13 +122,15 @@ export default async function AdminAttendancePage({
 function SummaryCard({
   label,
   value,
+  status,
 }: {
   label: string
   value: string | number
+  status?: AttendanceStatus
 }) {
   return (
-    <div className="rounded-lg border bg-white p-4">
-      <div className="text-xs text-muted-foreground">{label}</div>
+    <div className={`rounded-lg border p-4 ${status ? attendanceStyle[status].surface : "bg-white"}`}>
+      <div className="text-sm">{status ? <AttendanceStatusLabel status={status} /> : label}</div>
       <div className="mt-1 text-2xl font-semibold">{value}</div>
     </div>
   )

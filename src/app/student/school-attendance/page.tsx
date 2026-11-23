@@ -3,7 +3,8 @@ import { getPrismaClient } from "@/lib/prisma"
 import { requireAnyRole } from "@/modules/auth/permissions"
 import { issueSchoolAttendanceQr } from "@/modules/attendance/school-actions"
 import { getDailyStudentContext } from "@/modules/attendance/school-data"
-import { dailyLabels, minuteLabel, schoolPhase, schoolTime } from "@/modules/attendance/school-rules"
+import { minuteLabel, schoolPhase, schoolTime } from "@/modules/attendance/school-rules"
+import { AttendanceBadge } from "@/modules/attendance/status-display"
 import { StudentAttendanceQr, StudentQrRefresh } from "@/modules/attendance/student-qr"
 import { getStudentQrSessions } from "@/modules/attendance/smart-data"
 import { DashboardPage } from "@/modules/dashboards/components"
@@ -44,7 +45,7 @@ async function DailySchoolCheckIn({ context }: { context: NonNullable<Awaited<Re
     where: { organizationId_studentId_schoolDate: { organizationId: school.id, studentId: student.id, schoolDate: time.date } },
     select: { status: true },
   })
-  const status = record?.status as keyof typeof dailyLabels | undefined
+  const status = record?.status
   const recorded = status && status !== "PENDING"
   const message = phase === "setup" ? "Your school has not set up daily attendance yet." :
     phase === "closed-day" ? "No school check-in is scheduled today." :
@@ -56,7 +57,7 @@ async function DailySchoolCheckIn({ context }: { context: NonNullable<Awaited<Re
           <h2 id="daily-school-check-in" className="text-lg font-semibold">Daily school check-in</h2>
           <p className="break-words text-sm text-muted-foreground">{school.name} · {time.date}</p>
         </div>
-        {recorded ? <p className="font-medium">Today’s status · {dailyLabels[status]}</p> :
+        {recorded ? <p className="flex flex-wrap items-center gap-2 font-medium">Today’s status <AttendanceBadge status={status} school /></p> :
           phase === "open" ? <>
             <p className="text-sm">Check-in closes at {minuteLabel(schedule!.closesMinute)}.</p>
             <StudentAttendanceQr

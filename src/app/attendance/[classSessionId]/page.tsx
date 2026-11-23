@@ -9,7 +9,7 @@ import { AttendanceQrScanner } from "@/modules/attendance/qr-scanner"
 import { SmartAttendanceEdit, SmartSessionControls } from "@/modules/attendance/smart-controls"
 import { activeAttendanceEnrollment, getSmartAttendanceManager } from "@/modules/attendance/smart-data"
 import { isQrOpen, suggestedStatus } from "@/modules/attendance/smart-rules"
-import { attendanceLabels } from "@/modules/attendance/smart-shared"
+import { AttendanceBadge } from "@/modules/attendance/status-display"
 import { DashboardPage } from "@/modules/dashboards/components"
 import { resolvePolicies } from "@/modules/policies/resolve"
 
@@ -95,7 +95,7 @@ export default async function AttendanceManagerPage({ params }: { params: Promis
                 <li key={row.studentId} className="min-w-0 space-y-3 rounded-lg border bg-white p-4">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <h3 className="min-w-0 break-words font-semibold">{row.student.name}</h3>
-                    <span className="rounded-full border bg-background px-2 py-1 text-xs font-medium">{attendanceLabels[row.status]}</span>
+                    <AttendanceBadge status={row.status} />
                   </div>
                   <p className="text-sm text-muted-foreground">
                     {row.verifiedAt ? `QR verified · ${time(row.verifiedAt)}` : "QR not verified"}

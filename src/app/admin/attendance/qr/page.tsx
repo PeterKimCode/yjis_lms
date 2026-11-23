@@ -48,11 +48,17 @@ export default async function AdminQrAttendancePage({ searchParams }: {
             const attendance = session.attendanceSession
             const status = !attendance ? "Available" : attendance.qrFinalizedAt ? "Published" :
               isQrOpen(attendance, now) ? "Check-in open" : "Needs review"
+            const tone = {
+              Available: "border-slate-300 bg-slate-100 text-slate-800",
+              Published: "border-sky-300 bg-sky-50 text-sky-900",
+              "Check-in open": "border-emerald-300 bg-emerald-50 text-emerald-900",
+              "Needs review": "border-amber-300 bg-amber-50 text-amber-950",
+            }[status]
             return (
               <li key={session.id} className="min-w-0 space-y-3 rounded-lg border bg-white p-4">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <h2 className="break-words font-semibold">{session.classSection.name}</h2>
-                  <span className="rounded-full border bg-background px-2 py-1 text-xs font-medium">{status}</span>
+                  <span className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${tone}`}>{status}</span>
                 </div>
                 <p className="break-words text-sm">{session.title ?? "Class session"} · {session.organization.name}</p>
                 <p className="text-sm text-muted-foreground">{formatDateTimeInTimeZone(session.startsAt, session.organization.timezone)}</p>

@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import { getPrismaClient } from "@/lib/prisma"
 import { requireAnyRole } from "@/modules/auth/permissions"
 import { getAttendanceSummary } from "@/modules/attendance/summary"
+import { AttendanceBadge } from "@/modules/attendance/status-display"
 import { getSubmissionStatus } from "@/modules/assignments/status"
 import { DashboardPage, SectionBlock, SimpleTable, TableCell, TableRow } from "@/modules/dashboards/components"
 import { formatDateTime, getClassSectionDetail, getAttendancePolicyForClassSection } from "@/modules/dashboards/data"
@@ -51,7 +52,14 @@ export default async function ParentClassPage({ params, searchParams }: {
     </SectionBlock> : null}
     {selection.section === "attendance" ? <SectionBlock id="attendance" title="Attendance">
       <p className="mb-4 text-sm text-muted-foreground">Attendance rate: {attendance.attendanceRate.toFixed(1)}% · Present: {attendance.presentCount} · Late: {attendance.lateCount} · Absent: {attendance.absentCount}</p>
-      <SimpleTable empty="No attendance records yet." headers={["Session", "Date", "Status", "Note"]} rows={section.attendanceSessions.flatMap((session) => session.records.filter((record) => record.studentId === studentId).map((record) => <TableRow key={record.id}><TableCell>{session.title ?? session.classSession?.title ?? "Attendance"}</TableCell><TableCell>{formatDateTimeInTimeZone(session.takenAt, section.organization.timezone)}</TableCell><TableCell>{record.status}</TableCell><TableCell>{record.note ?? "-"}</TableCell></TableRow>))} />
+      <SimpleTable empty="No attendance records yet." headers={["Session", "Date", "Status", "Note"]} rows={section.attendanceSessions.flatMap((session) => session.records.filter((record) => record.studentId === studentId).map((record) => (
+        <TableRow key={record.id}>
+          <TableCell>{session.title ?? session.classSession?.title ?? "Attendance"}</TableCell>
+          <TableCell>{formatDateTimeInTimeZone(session.takenAt, section.organization.timezone)}</TableCell>
+          <TableCell><AttendanceBadge status={record.status} /></TableCell>
+          <TableCell>{record.note ?? "-"}</TableCell>
+        </TableRow>
+      )))} />
     </SectionBlock> : null}
     {selection.section === "assignments" ? <SectionBlock id="assignments" title="Assignments">
       <SimpleTable empty="No assignments yet." headers={["Title", "Due", "Status", "Score"]} rows={section.assignments.map((assignment) => {
