@@ -2,11 +2,12 @@
 
 import { useState } from "react"
 import { signIn } from "next-auth/react"
-import { Eye, EyeOff, LogIn } from "lucide-react"
+import { LogIn } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardFooter } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import { PasswordInput } from "@/components/ui/password-input"
 
 const lockedMessage =
   "This account is temporarily locked because there were too many failed login attempts. Please wait 15 minutes or contact an administrator."
@@ -35,7 +36,6 @@ export function LoginForm({
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
-  const [showPassword, setShowPassword] = useState(false)
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -104,27 +104,14 @@ export function LoginForm({
             <label className="text-sm font-medium" htmlFor="password">
               Password
             </label>
-            <div className="relative">
-              <Input
-                id="password"
-                name="password"
-                type={showPassword ? "text" : "password"}
-                autoComplete="current-password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                required
-                className="pr-12"
-              />
-              <Button
-                aria-label={showPassword ? "Hide password" : "Show password"}
-                className="absolute right-0 top-0 h-full w-11 p-0 md:w-8"
-                type="button"
-                variant="ghost"
-                onClick={() => setShowPassword((value) => !value)}
-              >
-                {showPassword ? <EyeOff /> : <Eye />}
-              </Button>
-            </div>
+            <PasswordInput
+              id="password"
+              name="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              required
+            />
           </div>
           {error ? (
             <p className="text-sm text-destructive" role="alert">

@@ -1,8 +1,9 @@
 "use client"
 
 import { Switch } from "@/components/ui/switch"
+import { PasswordInput } from "@/components/ui/password-input"
 
-import { useActionState, useMemo, useState } from "react"
+import { useActionState, useId, useMemo, useState } from "react"
 import { UserRole } from "@prisma/client"
 
 import { ActionFeedback } from "@/components/action-feedback"
@@ -61,6 +62,7 @@ export function UserForm({
     saveUserWithState,
     initialAdminFormState
   )
+  const passwordId = useId()
   const primaryRole = user?.roleAssignments[0]
   const selectableRoles = useMemo(
     () => getSelectableUserRoles({ canManageAdminRoles }),
@@ -153,12 +155,10 @@ export function UserForm({
           defaultValue={user?.email}
           required
         />
-        <Field
-          label={user ? "New password" : "Password"}
-          name="password"
-          type="password"
-          required={!user}
-        />
+        <div className="grid min-w-0 gap-1 text-sm">
+          <label className="font-medium" htmlFor={passwordId}>{user ? "New password" : "Password"}</label>
+          <PasswordInput id={passwordId} name="password" autoComplete="new-password" required={!user} />
+        </div>
         <label className="grid min-w-0 gap-1 text-sm">
           <span className="font-medium">Role</span>
           <select
