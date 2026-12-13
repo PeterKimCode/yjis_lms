@@ -11,6 +11,7 @@ import { z } from "zod"
 
 import { getPrismaClient } from "@/lib/prisma"
 import { parseDateTimeLocalInTimeZone } from "@/lib/timezone"
+import type { ActionFeedbackState } from "@/components/action-feedback"
 import { writeAuditLog } from "@/modules/audit/service"
 import { canManageClassSection, requireAnyRole } from "@/modules/auth/permissions"
 import {
@@ -18,6 +19,7 @@ import {
   notifyLinkedParentsForStudent,
 } from "@/modules/notifications/service"
 import { resolvePolicies } from "@/modules/policies/resolve"
+import { activeAttendanceEnrollment } from "./enrollment"
 
 const requiredString = z.string().trim().min(1)
 const optionalString = z.preprocess(
@@ -98,7 +100,7 @@ const attendanceSessionSchema = z.object({
   title: optionalString,
 })
 
-export async function createAttendanceSession(formData: FormData) {
+export async function createAttendanceSession(formData: FormData): Promise<ActionFeedbackState> {
   await requireAnyRole([
     UserRole.SUPER_ADMIN,
     UserRole.ORG_ADMIN,
@@ -128,46 +130,57 @@ export async function createAttendanceSession(formData: FormData) {
       startsAt: true,
     },
   })
-  const attendanceSession = await prisma.attendanceSession.upsert({
-    where: { classSessionId: classSession.id },
-    update: {},
-    create: {
-      organizationId: classSession.organizationId,
-      campusId: classSession.campusId,
-      classSectionId: classSession.classSectionId,
-      classSessionId: classSession.id,
-      title: data.title ?? classSession.title ?? "Attendance",
-      takenAt: classSession.startsAt,
-    },
+  const { attendance } = await resolvePolicies({
+    organizationId: classSession.organizationId,
+    campusId: classSession.campusId,
+    classSectionId: classSession.classSectionId,
   })
-  if (attendanceSession.qrOpenedAt) return
-  const title = data.title ?? classSession.title ?? "Attendance"
-  if (attendanceSession.title !== title) {
-    await prisma.attendanceSession.update({ where: { id: attendanceSession.id }, data: { title } })
+  if (!attendance.allowInstructorOverride) {
+    return { ok: false, message: "School policy does not allow manual attendance for this class." }
   }
-  const enrollments = await prisma.enrollment.findMany({
-    where: { classSectionId: data.classSectionId },
-    select: { studentId: true },
-  })
+  const result = await prisma.$transaction(async (tx) => {
+    const enrollments = await tx.enrollment.findMany({
+      where: activeAttendanceEnrollment(classSession.classSectionId),
+      select: { studentId: true },
+    })
+    if (!enrollments.length) return { ok: false, message: "There are no active students enrolled in this class." }
 
-  if (enrollments.length) {
-    await prisma.attendanceRecord.createMany({
+    const title = data.title ?? classSession.title ?? "Attendance"
+    const attendanceSession = await tx.attendanceSession.upsert({
+      where: { classSessionId: classSession.id },
+      update: {},
+      create: {
+        organizationId: classSession.organizationId,
+        campusId: classSession.campusId,
+        classSectionId: classSession.classSectionId,
+        classSessionId: classSession.id,
+        title,
+        takenAt: classSession.startsAt,
+      },
+    })
+    if (attendanceSession.qrOpenedAt) return { ok: false, message: "Use QR attendance for this session." }
+    if (attendanceSession.title !== title) {
+      await tx.attendanceSession.update({ where: { id: attendanceSession.id }, data: { title } })
+    }
+    await tx.attendanceRecord.createMany({
       data: enrollments.map((enrollment) => ({
         organizationId: classSession.organizationId,
         campusId: classSession.campusId,
         attendanceSessionId: attendanceSession.id,
         studentId: enrollment.studentId,
-        status: AttendanceStatus.PRESENT,
+        status: AttendanceStatus.PENDING,
       })),
       skipDuplicates: true,
     })
-  }
+    return { ok: true, message: "Attendance sheet ready. Choose a status for each student in Manage attendance." }
+  })
 
   revalidatePath(`/instructor/classes/${data.classSectionId}`)
+  return result
 }
 
 export async function saveAttendanceRecord(formData: FormData) {
-  await saveAttendanceRecords(formData)
+  return saveAttendanceRecords(formData)
 }
 
 const attendanceRecordBatchSchema = z.object({
@@ -178,12 +191,13 @@ const attendanceRecordBatchSchema = z.object({
         note: optionalString,
         status: z.nativeEnum(AttendanceStatus),
         studentId: requiredString,
+        updatedAt: z.iso.datetime(),
       })
     )
     .min(1),
 })
 
-export async function saveAttendanceRecords(formData: FormData) {
+export async function saveAttendanceRecords(formData: FormData): Promise<ActionFeedbackState> {
   const actor = await requireAnyRole([
     UserRole.SUPER_ADMIN,
     UserRole.ORG_ADMIN,
@@ -201,10 +215,12 @@ export async function saveAttendanceRecords(formData: FormData) {
   const studentIds = readStringArray(formData, "studentId")
   const statuses = readStringArray(formData, "status")
   const notes = readStringArray(formData, "note")
+  const revisions = readStringArray(formData, "recordUpdatedAt")
   const records = studentIds.map((studentId, index) => ({
     studentId,
     status: statuses[index],
     note: notes[index] ?? "",
+    updatedAt: revisions[index],
   }))
   const selectedRecords =
     rowIndex === null
@@ -212,10 +228,15 @@ export async function saveAttendanceRecords(formData: FormData) {
       : Number.isInteger(rowIndex) && records[rowIndex]
         ? [records[rowIndex]]
         : []
-  const data = attendanceRecordBatchSchema.parse({
+  const parsed = attendanceRecordBatchSchema.safeParse({
     attendanceSessionId: formData.get("attendanceSessionId"),
     records: selectedRecords,
   })
+  if (!parsed.success || new Set(studentIds).size !== studentIds.length ||
+      [statuses, notes, revisions].some((values) => values.length !== studentIds.length)) {
+    return { ok: false, message: "Check the attendance rows and try again." }
+  }
+  const data = parsed.data
   const prisma = getPrismaClient()
   const attendanceSession = await prisma.attendanceSession.findUniqueOrThrow({
     where: { id: data.attendanceSessionId },
@@ -238,7 +259,7 @@ export async function saveAttendanceRecords(formData: FormData) {
     throw new Error("Forbidden")
   }
   if (attendanceSession.qrOpenedAt) {
-    throw new Error("Review this record in QR attendance.")
+    return { ok: false, message: "Review this record in QR attendance." }
   }
 
   const { attendance: policy } = await resolvePolicies({
@@ -248,98 +269,67 @@ export async function saveAttendanceRecords(formData: FormData) {
   })
 
   if (!policy.allowInstructorOverride) {
-    throw new Error("Attendance policy does not allow instructor overrides.")
+    return { ok: false, message: "Attendance policy does not allow instructor overrides." }
   }
 
-  const studentIdsToSave = data.records.map((record) => record.studentId)
-  const enrollments = await prisma.enrollment.findMany({
-    where: {
-      classSectionId: attendanceSession.classSectionId,
-      studentId: { in: studentIdsToSave },
-    },
-    select: { studentId: true },
-  })
-  const enrolledStudentIds = new Set(enrollments.map((item) => item.studentId))
-
-  if (enrolledStudentIds.size !== studentIdsToSave.length) {
-    throw new Error("One or more students are not enrolled in this class section.")
-  }
-
-  const checkedInStatuses: AttendanceStatus[] = [
-    AttendanceStatus.PRESENT,
-    AttendanceStatus.LATE,
-    AttendanceStatus.EARLY_LEAVE,
-  ]
-  const now = new Date()
-  const existingRecords = await prisma.attendanceRecord.findMany({
-    where: {
-      attendanceSessionId: attendanceSession.id,
-      studentId: { in: studentIdsToSave },
-    },
-    select: {
-      note: true,
-      status: true,
-      studentId: true,
-    },
-  })
-  const existingRecordByStudentId = new Map(
-    existingRecords.map((record) => [record.studentId, record])
-  )
-  const notifications: Array<{
-    id: string
-    status: AttendanceStatus
-    studentId: string
-  }> = []
-
-  for (const record of data.records) {
-    const isCheckedIn = checkedInStatuses.includes(record.status)
-    const existingRecord = existingRecordByStudentId.get(record.studentId)
-    const saved = await prisma.attendanceRecord.upsert({
+  const notifications = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "AttendanceSession" WHERE "id" = ${attendanceSession.id} FOR UPDATE`
+    const existing = await tx.attendanceRecord.findMany({
       where: {
-        attendanceSessionId_studentId: {
-          attendanceSessionId: attendanceSession.id,
-          studentId: record.studentId,
-        },
-      },
-      update: {
-        status: record.status,
-        note: record.note,
-        checkedInAt: isCheckedIn ? now : null,
-        checkedOutAt:
-          record.status === AttendanceStatus.EARLY_LEAVE ? now : null,
-      },
-      create: {
-        organizationId: attendanceSession.organizationId,
-        campusId: attendanceSession.campusId,
         attendanceSessionId: attendanceSession.id,
-        studentId: record.studentId,
-        status: record.status,
-        note: record.note,
-        checkedInAt: isCheckedIn ? now : null,
-        checkedOutAt:
-          record.status === AttendanceStatus.EARLY_LEAVE ? now : null,
+        studentId: { in: data.records.map((record) => record.studentId) },
       },
-      select: {
-        id: true,
-        status: true,
-        studentId: true,
+      select: { id: true, studentId: true, status: true, note: true, checkedInAt: true, updatedAt: true },
+    })
+    const byStudent = new Map(existing.map((row) => [row.studentId, row]))
+    const changes = []
+    for (const record of data.records) {
+      const previous = byStudent.get(record.studentId)
+      if (!previous) return null
+      if (previous.status === record.status && previous.note === record.note) continue
+      if (previous.updatedAt.toISOString() !== record.updatedAt) return null
+      changes.push({ record, previous })
+    }
+    if (!changes.length) return []
+
+    const activeCount = await tx.enrollment.count({
+      where: {
+        ...activeAttendanceEnrollment(attendanceSession.classSectionId),
+        studentId: { in: changes.map(({ record }) => record.studentId) },
       },
     })
+    if (activeCount !== changes.length) return null
 
-    if (
-      !existingRecord ||
-      existingRecord.status !== record.status ||
-      (existingRecord.note ?? null) !== record.note
-    ) {
-      notifications.push(saved)
+    const now = new Date()
+    const saved = []
+    for (const { record, previous } of changes) {
+      const { status, note } = record
+      const checkedIn = status === AttendanceStatus.PRESENT || status === AttendanceStatus.LATE ||
+        status === AttendanceStatus.EARLY_LEAVE
+      saved.push(await tx.attendanceRecord.update({
+        where: { id: previous.id, updatedAt: previous.updatedAt },
+        data: status === previous.status ? { note } : {
+          status,
+          note,
+          checkedInAt: checkedIn ? previous.checkedInAt ?? now : null,
+          checkedOutAt: status === AttendanceStatus.EARLY_LEAVE ? now : null,
+        },
+        select: { id: true, status: true, studentId: true },
+      }))
     }
-  }
+    return saved
+  }, { timeout: 30_000 })
 
-  await Promise.all(
+  if (!notifications) {
+    return { ok: false, message: "Attendance or enrollment changed. Nothing saved. Refresh and review the sheet." }
+  }
+  if (!notifications.length) return { ok: true, message: "No changes to save." }
+
+  const notices = await Promise.allSettled(
     notifications.flatMap((record) => {
       const payload = {
         actorUserId: actor.id,
-        actionUrl: `/student/classes/${attendanceSession.classSectionId}`,
+        actionUrl: `/student/classes/${attendanceSession.classSectionId}?tab=attendance`,
         body: `${attendanceSession.title ?? attendanceSession.classSession?.title ?? "Attendance"}: ${record.status}`,
         entityId: record.id,
         entityType: "AttendanceRecord",
@@ -351,30 +341,36 @@ export async function saveAttendanceRecords(formData: FormData) {
         createNotification({ ...payload, userId: record.studentId }),
         notifyLinkedParentsForStudent(record.studentId, {
           ...payload,
-          actionUrl: `/parent/students/${record.studentId}`,
+          actionUrl: `/parent/students/${record.studentId}/classes/${attendanceSession.classSectionId}?tab=attendance`,
         }),
       ]
     })
   )
 
-  if (notifications.length) {
-    await writeAuditLog({
-      action: "attendance.records.update",
-      actorUserId: actor.id,
-      campusId: attendanceSession.campusId,
-      entityId: attendanceSession.id,
-      entityType: "AttendanceSession",
-      metadata: {
-        changedRecordCount: notifications.length,
-        classSectionId: attendanceSession.classSectionId,
-      },
-      organizationId: attendanceSession.organizationId,
-      summary: `Updated ${notifications.length} attendance record(s).`,
-    })
-  }
+  const notificationFailures = notices.filter((notice) => notice.status === "rejected").length
+  await writeAuditLog({
+    action: "attendance.records.update",
+    actorUserId: actor.id,
+    campusId: attendanceSession.campusId,
+    entityId: attendanceSession.id,
+    entityType: "AttendanceSession",
+    metadata: {
+      changedRecordCount: notifications.length,
+      classSectionId: attendanceSession.classSectionId,
+      notificationFailures,
+    },
+    organizationId: attendanceSession.organizationId,
+    summary: `Updated ${notifications.length} attendance record(s).`,
+  })
 
   revalidatePath(`/instructor/classes/${attendanceSession.classSectionId}`)
+  revalidatePath(`/student/classes/${attendanceSession.classSectionId}`)
+  revalidatePath("/admin/attendance")
   revalidatePath("/notifications")
+  return {
+    ok: true,
+    message: `Attendance records saved: ${notifications.length}.${notificationFailures ? " Some notifications could not be sent." : ""}`,
+  }
 }
 
 async function canManageClassSectionForAttendance(classSectionId: string) {

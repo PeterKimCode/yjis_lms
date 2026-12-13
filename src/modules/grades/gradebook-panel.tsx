@@ -5,6 +5,7 @@ import { HelpTooltip } from "@/components/help-tooltip"
 import { useActionState } from "react"
 
 import { ActionFeedback } from "@/components/action-feedback"
+import { useActionForm } from "@/components/use-action-form"
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -29,7 +30,7 @@ import {
   saveGradeItem,
   saveGradeScore,
 } from "@/modules/grades/actions"
-import { isGradeVisibleToStudents } from "@/modules/grades/status"
+import { gradeReviewKey, isGradeVisibleToStudents } from "@/modules/grades/status"
 
 export type GradebookPanelValue = {
   categories: GradeCategoryValue[]
@@ -95,6 +96,7 @@ export type GradeScoreValue = {
 
 export type FinalGradeValue = {
   id: string
+  updatedAt: string
   studentId: string
   numericScore: string | null
   percentage: string | null
@@ -187,13 +189,11 @@ export function GradebookPanel({
       <details className="rounded-md border bg-white p-3">
         <summary className="cursor-pointer text-sm font-medium">
           Final grade calculation
-        <HelpTooltip>MVP behavior: lesson score uses published lesson completion;
-            attendance uses Present 100, Late 50, excused/sick/official absence
-            100; due assignments without submissions count as 0; quizzes use
-            the best submitted attempt; exams currently count as 0 until exam
-            scoring is added.</HelpTooltip></summary>
+        <HelpTooltip>Lessons use published lesson completion. Attendance follows school policy.
+            Missing due assignments count as zero. Quizzes and exams use the best graded attempt.
+            Unsubmitted assessments count as zero after closing.</HelpTooltip></summary>
         <div className="space-y-4 pt-3">
-          <FinalGradeActions classSectionId={classSectionId} />
+          <FinalGradeActions classSectionId={classSectionId} grades={value.finalGrades} />
           <SimpleTable
             empty="No enrolled students."
             headers={[
@@ -255,8 +255,7 @@ export function GradebookPanel({
       <details className="rounded-md border bg-white p-3">
         <summary className="cursor-pointer text-sm font-medium">
           Advanced gradebook
-        <HelpTooltip>TODO: Advanced GradeCategory/GradeItem workflows can be expanded
-            later. The MVP flow above does not require these manual structures.</HelpTooltip></summary>
+        <HelpTooltip>These manual scores are separate from the weighted final grade calculation.</HelpTooltip></summary>
         <div className="space-y-4 pt-3">
           <details className="rounded-md border bg-white p-3">
             <summary className="cursor-pointer text-sm font-medium">
@@ -337,7 +336,7 @@ export function GradebookPanel({
 
       <details className="rounded-md border bg-white p-3">
         <summary className="cursor-pointer text-sm font-medium">
-          Published/finalized records
+          Draft, published and finalized grades
         </summary>
         <div className="space-y-4 pt-3">
           <SimpleTable
@@ -823,15 +822,16 @@ function ScoreEntryCells({
   score?: GradeScoreValue
   studentId: string
 }) {
-  const [state, formAction, pending] = useActionState(
+  const { state, onSubmit, pending } = useActionForm(
     saveGradeScore,
-    initialGradebookActionState
+    initialGradebookActionState,
+    { failureMessage: "Save could not be confirmed. Your score and feedback are still here. Check the saved score before retrying." }
   )
 
   return (
     <>
       <TableCell>
-        <form action={formAction} className="contents" id={formId}>
+        <form method="post" onSubmit={onSubmit} className="contents" id={formId}>
           <input name="gradeItemId" type="hidden" value={item.id} />
           <input name="studentId" type="hidden" value={studentId} />
           <Input
@@ -839,6 +839,9 @@ function ScoreEntryCells({
             max={item.pointsPossible}
             min="0"
             name="score"
+            aria-label="Score"
+            required
+            disabled={pending}
             placeholder="Enter score, e.g. 95"
             step="0.5"
             type="number"
@@ -850,6 +853,8 @@ function ScoreEntryCells({
         <Textarea
           form={formId}
           name="feedback"
+          aria-label="Feedback"
+          disabled={pending}
           placeholder="Optional feedback"
           rows={2}
           defaultValue={score?.feedback ?? ""}
@@ -871,7 +876,9 @@ function ScoreEntryCells({
   )
 }
 
-function FinalGradeActions({ classSectionId }: { classSectionId: string }) {
+function FinalGradeActions({ classSectionId, grades }: { classSectionId: string; grades: FinalGradeValue[] }) {
+  const drafts = grades.filter(({ status }) => status === "DRAFT")
+  const published = grades.filter(({ status }) => status === "PUBLISHED")
   return (
     <div className="flex flex-wrap gap-2">
       <GradeActionForm
@@ -881,13 +888,21 @@ function FinalGradeActions({ classSectionId }: { classSectionId: string }) {
       />
       <GradeActionForm
         action={publishFinalGrades}
-        buttonLabel="Publish grades"
+        buttonLabel={`Publish grades (${drafts.length})`}
         classSectionId={classSectionId}
+        review={{
+          grades: drafts,
+          message: `Publish ${drafts.length} draft ${drafts.length === 1 ? "grade" : "grades"}? Students and linked parents will see the grades. Recalculation will no longer change them.`,
+        }}
       />
       <GradeActionForm
         action={finalizeFinalGrades}
-        buttonLabel="Finalize grades"
+        buttonLabel={`Finalize grades (${published.length})`}
         classSectionId={classSectionId}
+        review={{
+          grades: published,
+          message: `Finalize ${published.length} published ${published.length === 1 ? "grade" : "grades"}? This cannot be undone here. Drafts will remain unpublished.`,
+        }}
       />
     </div>
   )
@@ -907,6 +922,7 @@ function GradeActionForm({
   action,
   buttonLabel,
   classSectionId,
+  review,
 }: {
   action: (
     previousState: { ok: boolean; message: string },
@@ -914,18 +930,35 @@ function GradeActionForm({
   ) => Promise<{ ok: boolean; message: string }>
   buttonLabel: string
   classSectionId: string
+  review?: { grades: FinalGradeValue[]; message: string }
 }) {
-  const [state, formAction, pending] = useActionState(
+  const reviewKey = review ? gradeReviewKey(review.grades) : undefined
+  const { state, onSubmit, pending } = useActionForm(
     action,
-    initialGradebookActionState
+    initialGradebookActionState,
+    { failureMessage: "The result could not be confirmed. Check your connection and review the latest grades before retrying." }
   )
 
   return (
-    <form action={formAction} className="space-y-2">
+    <form method="post" onSubmit={onSubmit} className="space-y-2">
       <input name="classSectionId" type="hidden" value={classSectionId} />
-      <Button size="sm" type="submit" variant="outline" disabled={pending}>
-        {pending ? "Working..." : buttonLabel}
-      </Button>
+      {review ? (
+        <>
+          <input name="gradeReview" type="hidden" value={reviewKey} />
+          <ConfirmSubmitButton
+            key={reviewKey}
+            variant="outline"
+            disabled={pending || review.grades.length === 0}
+            confirmMessage={review.message}
+          >
+            {pending ? "Working..." : buttonLabel}
+          </ConfirmSubmitButton>
+        </>
+      ) : (
+        <Button size="sm" type="submit" variant="outline" disabled={pending}>
+          {pending ? "Working..." : buttonLabel}
+        </Button>
+      )}
       <ActionFeedback state={state} />
     </form>
   )

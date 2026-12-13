@@ -186,7 +186,7 @@ export async function openClassConversation(formData: FormData) {
   })
   if (!manager && !existing) redirect("/messages?classGroupUnavailable=1")
   const conversation = manager
-    ? await createOrOpenClassGroup(user.id, classSectionId, "Class conversation opened.")
+    ? await createOrOpenClassGroup(user.id, classSectionId)
     : existing!
   await ensureParticipant(conversation.id, user.id)
 
@@ -300,7 +300,7 @@ async function createOrOpenDirectConversation({
 async function createOrOpenClassGroup(
   userId: string,
   classSectionId: string | null,
-  initialBody: string
+  messageBody?: string
 ) {
   if (!classSectionId) throw new Error("Choose a class section.")
   if (!(await canManageClassSection(userId, classSectionId))) {
@@ -342,12 +342,13 @@ async function createOrOpenClassGroup(
     )
   )
 
-  if (!(await hasMessages(conversation.id))) {
+  // Only the automatic greeting is limited to an empty conversation.
+  if (messageBody !== undefined || !(await hasMessages(conversation.id))) {
     await addMessage(
       conversation.id,
       classSection.organizationId,
       userId,
-      initialBody
+      messageBody ?? "Class conversation opened."
     )
   }
 

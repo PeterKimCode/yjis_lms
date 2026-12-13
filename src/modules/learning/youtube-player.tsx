@@ -9,7 +9,7 @@ import {
   type MutableRefObject,
 } from "react"
 
-import { saveVideoProgress } from "@/modules/learning/actions"
+import { useProgressSave } from "./use-progress-save"
 import { getYouTubeWatchUrl } from "@/modules/learning/video"
 import {
   addWatchedInterval,
@@ -83,18 +83,16 @@ export function YouTubePlayer({
   const durationRef = useRef(initialDurationSeconds)
   const playingRef = useRef(false)
   const [error, setError] = useState("")
-  const [saving, setSaving] = useState(false)
   const [durationSeconds, setDurationSeconds] = useState(initialDurationSeconds)
   const [lastPositionSeconds, setLastPositionSeconds] = useState(
     initialPositionSeconds
   )
-  const [progressRate, setProgressRate] = useState(initialProgressRate)
-  const [completed, setCompleted] = useState(initialCompleted)
+  const { save, saveStatus, progressRate, completed } = useProgressSave(initialProgressRate, initialCompleted)
 
   const persist = useCallback(
-    async () => {
+    () => {
       const player = playerRef.current
-      if (!player) return
+      if (!player || lastSampleRef.current === null) return
 
       samplePlaybackPosition(player, {
         intervalsRef,
@@ -115,24 +113,16 @@ export function YouTubePlayer({
       durationRef.current = measuredDuration
       setLastPositionSeconds(measuredPosition)
       setDurationSeconds(measuredDuration)
-      setSaving(true)
-
-      try {
-        const result = await saveVideoProgress({
-          classSectionId,
-          lessonId,
-          watchedSeconds: nextWatched,
-          watchedIntervals: intervalsRef.current,
-          durationSeconds: measuredDuration,
-          lastPositionSeconds: measuredPosition,
-        })
-        setProgressRate(result.progressRate)
-        setCompleted(result.completed)
-      } finally {
-        setSaving(false)
-      }
+      return save({
+        classSectionId,
+        lessonId,
+        watchedSeconds: nextWatched,
+        watchedIntervals: intervalsRef.current,
+        durationSeconds: measuredDuration,
+        lastPositionSeconds: measuredPosition,
+      })
     },
-    [classSectionId, lessonId]
+    [classSectionId, lessonId, save]
   )
 
   useEffect(() => {
@@ -191,7 +181,7 @@ export function YouTubePlayer({
 
     return () => {
       cancelled = true
-      void persist()
+      if (playingRef.current) void persist()
       playerRef.current?.destroy()
       playerRef.current = null
     }
@@ -199,14 +189,7 @@ export function YouTubePlayer({
 
   useEffect(() => {
     const intervalId = window.setInterval(() => {
-      if (playingRef.current) {
-        samplePlaybackPosition(playerRef.current, {
-          intervalsRef,
-          lastSampleRef,
-          watchedRef,
-        })
-        void persist()
-      }
+      if (playingRef.current) void persist()
     }, 2000)
 
     return () => window.clearInterval(intervalId)
@@ -238,7 +221,7 @@ export function YouTubePlayer({
         <span>Last position: {formatSeconds(lastPositionSeconds)}</span>
         <span>Duration: {formatSeconds(durationSeconds)}</span>
         <span>Completed: {completed ? "Yes" : "No"}</span>
-        <span>{saving ? "Saving..." : "Saved automatically"}</span>
+        {saveStatus}
       </div>
     </div>
   )

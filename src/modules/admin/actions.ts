@@ -20,6 +20,7 @@ import {
   requireAdmin,
 } from "@/modules/admin/access"
 import { adminRoles, hasSuperAdminRole } from "@/modules/admin/scope-rules"
+import { externalStatusFilter } from "@/modules/admin/enrollment-update"
 import { isSelectableUserRole } from "@/modules/admin/role-options"
 import type { AdminFormState } from "@/modules/admin/form-state"
 import { writeAuditLog } from "@/modules/audit/service"
@@ -1794,13 +1795,14 @@ export async function removeClassSectionInstructor(formData: FormData) {
 }
 
 const enrollmentSchema = z.object({
+  enrollmentId: requiredString.optional(),
   classSectionId: requiredString,
   studentId: requiredString,
   status: z.nativeEnum(EnrollmentStatus),
 })
 
 export async function saveEnrollment(formData: FormData) {
-  await requireAdmin()
+  const admin = await requireAdmin()
   const data = enrollmentSchema.parse(readForm(formData))
   const prisma = getPrismaClient()
   const classSection = await prisma.classSection.findUniqueOrThrow({
@@ -1837,18 +1839,31 @@ export async function saveEnrollment(formData: FormData) {
     select: { id: true },
   })
 
-  if (!student) {
-    redirectWithAdminError(
-      `/admin/class-sections/${data.classSectionId}`,
-      "Selected student could not be found in this class section scope. Refresh the page and try again."
-    )
-  }
-
   const statusDates = enrollmentStatusDates(data.status)
-
-  const enrolled = await prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
+    if (!student) {
+      const where = externalStatusFilter(admin.roleAssignments, classSection, data)
+      if (!where) return "unavailable"
+      // Use the same serialization point as enrollment request review.
+      await tx.$queryRaw`SELECT "id" FROM "ClassSection" WHERE "id" = ${data.classSectionId} FOR UPDATE`
+      const changed = await tx.enrollment.updateMany({ where, data: { status: data.status, ...statusDates } })
+      return changed.count === 1 ? "saved" : "unavailable"
+    }
     if (data.status === EnrollmentStatus.ENROLLED &&
-      !(await hasEnrollmentCapacity(tx, data.classSectionId, [student.id], true))) return false
+      !(await hasEnrollmentCapacity(tx, data.classSectionId, [student.id], true))) return "full"
+    if (data.enrollmentId) {
+      const changed = await tx.enrollment.updateMany({
+        where: {
+          id: data.enrollmentId,
+          classSectionId: data.classSectionId,
+          studentId: student.id,
+          organizationId: classSection.organizationId,
+          classSection: { organizationId: classSection.organizationId, campusId: classSection.campusId },
+        },
+        data: { status: data.status, ...statusDates },
+      })
+      return changed.count === 1 ? "saved" : "unavailable"
+    }
     await tx.enrollment.upsert({
       where: {
         classSectionId_studentId: {
@@ -1869,18 +1884,22 @@ export async function saveEnrollment(formData: FormData) {
         ...statusDates,
       },
     })
-    return true
+    return "saved"
   })
-  if (!enrolled) redirectWithAdminError(`/admin/class-sections/${data.classSectionId}`, "This class is full.")
+  if (result !== "saved") redirectWithAdminError(
+    `/admin/class-sections/${data.classSectionId}`,
+    result === "full" ? "This class is full." :
+      "Enrollment unavailable. Refresh and check the student and class. Students from another school must apply for admission or re-entry."
+  )
 
   await writeAuditLog({
     action: "class_section.student.enroll",
-    actorUserId: (await requireAdmin()).id,
+    actorUserId: admin.id,
     campusId: classSection.campusId,
     entityId: data.classSectionId,
     entityType: "ClassSection",
     metadata: {
-      studentId: student.id,
+      studentId: data.studentId,
       status: data.status,
     },
     organizationId: classSection.organizationId,
@@ -1889,6 +1908,10 @@ export async function saveEnrollment(formData: FormData) {
 
   await revalidateAdmin("/admin/class-sections")
   await revalidateAdmin(`/admin/class-sections/${data.classSectionId}`)
+  revalidatePath(`/admin/users/${data.studentId}`)
+  revalidatePath("/student", "layout")
+  revalidatePath("/instructor", "layout")
+  revalidatePath("/parent", "layout")
 }
 
 const removeEnrollmentSchema = z.object({

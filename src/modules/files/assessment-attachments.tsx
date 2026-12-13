@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button"
 
 import { Input } from "@/components/ui/input"
 
-import { useAssessmentSave } from "@/components/assessment-save"
+import { useActionForm } from "@/components/use-action-form"
 
 import { ActionFeedback } from "@/components/action-feedback"
 
@@ -50,7 +50,7 @@ function Attachment({
 }) {
   const [replace, setReplace] = useState(false)
 
-  const { state, pending, onSubmit } = useAssessmentSave(
+  const { state, pending, onSubmit } = useActionForm(
     manageAssessmentAttachment,
     initialQuizActionState
   )

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 
-import { saveVideoProgress } from "@/modules/learning/actions"
+import { useProgressSave } from "./use-progress-save"
 import {
   addWatchedInterval,
   getWatchedSeconds,
@@ -42,12 +42,10 @@ export function VideoProgressPlayer({
   const [lastPositionSeconds, setLastPositionSeconds] = useState(
     Math.max(0, initialLastPositionSeconds)
   )
-  const [progressRate, setProgressRate] = useState(initialProgressRate)
-  const [completed, setCompleted] = useState(initialCompleted)
-  const [saving, setSaving] = useState(false)
+  const { save, saveStatus, progressRate, completed } = useProgressSave(initialProgressRate, initialCompleted)
   const [hasRestoredPosition, setHasRestoredPosition] = useState(false)
 
-  const persist = useCallback(async () => {
+  const persist = useCallback(() => {
     const video = videoRef.current
     if (!video) return
 
@@ -68,33 +66,21 @@ export function VideoProgressPlayer({
 
     if (nextWatchedSeconds <= 0 && measuredPosition <= 0) return
 
-    setSaving(true)
-    try {
-      const result = await saveVideoProgress({
-        classSectionId,
-        lessonId,
-        watchedSeconds: nextWatchedSeconds,
-        watchedIntervals: intervalsRef.current,
-        durationSeconds: measuredDuration || durationSeconds || 0,
-        lastPositionSeconds: measuredPosition || lastPositionSeconds,
-      })
-      watchedRef.current = nextWatchedSeconds
-      setWatchedSeconds(nextWatchedSeconds)
-      setProgressRate(result.progressRate)
-      setCompleted(result.completed)
-    } finally {
-      setSaving(false)
-    }
-  }, [
-    classSectionId,
-    durationSeconds,
-    lastPositionSeconds,
-    lessonId,
-  ])
+    watchedRef.current = nextWatchedSeconds
+    setWatchedSeconds(nextWatchedSeconds)
+    return save({
+      classSectionId,
+      lessonId,
+      watchedSeconds: nextWatchedSeconds,
+      watchedIntervals: intervalsRef.current,
+      durationSeconds: measuredDuration || durationSeconds || 0,
+      lastPositionSeconds: measuredPosition,
+    })
+  }, [classSectionId, durationSeconds, lessonId, save])
 
   useEffect(() => {
     const intervalId = window.setInterval(() => {
-      void persist()
+      if (videoRef.current && !videoRef.current.paused) void persist()
     }, 15000)
 
     return () => window.clearInterval(intervalId)
@@ -157,7 +143,7 @@ export function VideoProgressPlayer({
         <span>Watched: {watchedSeconds}s</span>
         <span>Position: {lastPositionSeconds}s</span>
         <span>{completed ? "Completed" : "In progress"}</span>
-        <span>{saving ? "Saving..." : "Saved automatically"}</span>
+        {saveStatus}
       </div>
     </div>
   )

@@ -166,7 +166,7 @@ export function LessonOrderTable({ classSectionId, editable, lessons, headers, r
       </TableRow>]
     })} />
     </div>
-    {groups.filter((week) => !lessons.some((lesson) => (lesson.week ?? 0) === week)).map((week) => <div key={week} className="mt-3 rounded border border-dashed p-3">{groupHeader(week)}<p className="text-xs text-muted-foreground">Drop a lesson here</p></div>)}
+    {editable && groups.filter((week) => !lessons.some((lesson) => (lesson.week ?? 0) === week)).map((week) => <div key={week} className="mt-3 rounded border border-dashed p-3">{groupHeader(week)}<p className="text-xs text-muted-foreground">Drop a lesson here</p></div>)}
     {saving ? <p role="status" className="mt-2 text-sm text-muted-foreground">Saving lesson order...</p> : null}
   </div>
 }

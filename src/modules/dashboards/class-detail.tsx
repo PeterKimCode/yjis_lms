@@ -50,6 +50,7 @@ import {
   createClassSession,
   saveAttendanceRecords,
 } from "@/modules/attendance/actions"
+import { ManualAttendanceForm } from "@/modules/attendance/manual-form"
 import { createClassBoard } from "@/modules/boards/actions"
 import { openClassConversation } from "@/modules/messages/actions"
 import {
@@ -389,7 +390,9 @@ export async function ClassSectionDetail({
                         <Link href={`/attendance/${session.id}`}>QR attendance</Link>
                       </Button>
                     ) : session.attendanceSession ? (
-                      "Created"
+                      <Button asChild size="sm" variant="outline">
+                        <Link href={`/instructor/classes/${section.id}?tab=attendance`}>Manage attendance</Link>
+                      </Button>
                     ) : (
                       <div className="flex flex-wrap gap-2">
                         {session.deliveryMode !== DeliveryMode.ONLINE ? (
@@ -397,7 +400,7 @@ export async function ClassSectionDetail({
                             <Link href={`/attendance/${session.id}`}>QR attendance</Link>
                           </Button>
                         ) : null}
-                        <form action={createAttendanceSession}>
+                        <ManualAttendanceForm action={createAttendanceSession}>
                           <input
                             name="classSectionId"
                             type="hidden"
@@ -416,7 +419,7 @@ export async function ClassSectionDetail({
                           <Button size="sm" type="submit" variant="outline">
                             Take attendance
                           </Button>
-                        </form>
+                        </ManualAttendanceForm>
                       </div>
                     )}
                   </TableCell>
@@ -494,10 +497,9 @@ export async function ClassSectionDetail({
                         <summary className="cursor-pointer text-sm font-medium">
                           {attendance.title ?? "Attendance"} -{" "}
                           {classTime(attendance.takenAt)}
-                        <HelpTooltip>Default is Present. Change only students who are
-                                late, absent, excused, or pending.</HelpTooltip></summary>
+                        <HelpTooltip>New records start as Pending. Choose a status for each student you have checked. Pending records do not affect attendance rates.</HelpTooltip></summary>
                         <div className="pt-3">
-                          <form action={saveAttendanceRecords} className="space-y-3">
+                          <ManualAttendanceForm action={saveAttendanceRecords}>
                             <input
                               name="attendanceSessionId"
                               type="hidden"
@@ -512,13 +514,14 @@ export async function ClassSectionDetail({
                               empty="No attendance records were created."
                               headers={["Student", "Email", "Status", "Note", "Save"]}
                               rows={attendance.records.map((record, index) => (
-                              <TableRow key={record.id}>
+                              <TableRow key={`${record.id}-${record.updatedAt.toISOString()}`}>
                                 <TableCell className="font-medium">
                                   <input
                                     name="studentId"
                                     type="hidden"
                                     value={record.studentId}
                                   />
+                                  <input name="recordUpdatedAt" type="hidden" value={record.updatedAt.toISOString()} />
                                   {record.student.name}
                                 </TableCell>
                                 <TableCell>{record.student.email ?? "-"}</TableCell>
@@ -526,11 +529,7 @@ export async function ClassSectionDetail({
                                     <select
                                       className="h-8 rounded-md border bg-background px-2 text-sm"
                                       name="status"
-                                      defaultValue={
-                                        record.status === AttendanceStatus.PENDING
-                                          ? AttendanceStatus.PRESENT
-                                          : record.status
-                                      }
+                                      defaultValue={record.status}
                                     >
                                       {Object.values(AttendanceStatus).map(
                                         (status) => (
@@ -562,7 +561,7 @@ export async function ClassSectionDetail({
                               </TableRow>
                               ))}
                             />
-                          </form>
+                          </ManualAttendanceForm>
                         </div>
                       </details>
                     ))}
@@ -631,22 +630,30 @@ export async function ClassSectionDetail({
               if (mode === "instructor") return value
               const schoolAllowsResults = policies.gradeVisibility.showQuizResultsImmediately
               value.showResultsToStudents = value.showResultsToStudents && schoolAllowsResults
-              const canReview = value.showResultsToStudents && value.attempts.some((attempt) => attempt.gradedAt)
-              const current = value.attempts.find((attempt) => !attempt.submittedAt)
+              const current = value.attempts[0]?.submittedAt ? null : value.attempts[0]
               const now = new Date()
               const deadline = current ? assessmentAttemptDeadline(quiz, current.startedAt) : null
               const active = current && (!deadline || now <= deadline)
               const beforeOpening = quiz.opensAt && now < quiz.opensAt
               value.questionCount = value.questions.length
               value.questionPoints = value.questions.reduce((total, question) => total + Number(question.points), 0)
-              if (beforeOpening || (quiz.timeLimitMinutes && !active && !canReview)) {
+              if (beforeOpening || (quiz.timeLimitMinutes && !active)) {
                 value.attachments = []
                 value.questions = []
-              } else if (!canReview) {
+              } else {
                 value.questions = value.questions.map((question) => ({
                   ...question, answerKey: null, explanation: null,
                   options: question.options.map((option) => ({ ...option, isCorrect: false })),
                 }))
+                const draft = quiz.responseDrafts?.[0]
+                const attemptNumber = current?.attemptNumber ?? (value.attempts[0]?.attemptNumber ?? 0) + 1
+                if (draft?.attemptNumber === attemptNumber && draft.answers && typeof draft.answers === "object") {
+                  value.draft = {
+                    answers: draft.answers as Record<string, string>,
+                    revision: draft.revision,
+                    savedAt: draft.updatedAt.toISOString(),
+                  }
+                }
               }
               value.attempts = value.attempts.map((attempt) =>
                 value.showResultsToStudents && attempt.gradedAt ? attempt :
@@ -1079,6 +1086,7 @@ function toGradebookPanelValue(
     })),
     finalGrades: section.finalGrades.map((grade) => ({
       id: grade.id,
+      updatedAt: grade.updatedAt.toISOString(),
       studentId: grade.studentId,
       numericScore: grade.numericScore?.toString() ?? null,
       percentage: grade.percentage?.toString() ?? null,

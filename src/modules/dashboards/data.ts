@@ -232,13 +232,17 @@ export async function getClassSectionDetail(
             include: { options: { orderBy: { sequence: "asc" } } },
             orderBy: { sequence: "asc" },
           },
+          responseDrafts: options.publishedLessonsOnly ? {
+            where: { studentId: userId },
+            select: { attemptNumber: true, revision: true, answers: true, updatedAt: true },
+          } : false,
           attempts: {
             where: options.publishedLessonsOnly ? { studentId: userId } : undefined,
             include: {
               student: true,
               answers: { include: { question: true, selectedOption: true } },
             },
-            orderBy: { createdAt: "desc" },
+            orderBy: options.publishedLessonsOnly ? { attemptNumber: "desc" } : { createdAt: "desc" },
           },
         },
       },

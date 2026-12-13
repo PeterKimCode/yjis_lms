@@ -17,6 +17,7 @@ import {
 import { writeAuditLog } from "@/modules/audit/service"
 import type { GradebookActionState } from "@/modules/grades/action-state"
 import { calculateModuleScores } from "./module-scores"
+import { gradeReviewKey } from "./status"
 import { resolvePolicies } from "@/modules/policies/resolve"
 import {
   createNotification,
@@ -277,7 +278,8 @@ export async function deleteGradeItem(
 const scoreSchema = z.object({
   gradeItemId: requiredString,
   studentId: requiredString,
-  score: z.coerce.number().min(0, "Score must be 0 or greater."),
+  score: z.string().trim().min(1, "Enter a score. Use 0 for zero points.")
+    .pipe(z.coerce.number<string>().min(0, "Score must be 0 or greater.")),
   feedback: optionalString,
 })
 
@@ -309,6 +311,15 @@ export async function saveGradeScore(
   if (parsed.data.score > maxScore) {
     return { ok: false, message: `Score must be ${maxScore} or less.` }
   }
+  const enrollment = await prisma.enrollment.findFirst({
+    where: {
+      classSectionId: item.classSectionId,
+      studentId: parsed.data.studentId,
+      status: { in: ["ENROLLED", "COMPLETED"] },
+    },
+    select: { id: true },
+  })
+  if (!enrollment) return { ok: false, message: "This student is no longer enrolled in this class." }
 
   const score = new Prisma.Decimal(parsed.data.score)
   const percentage = score.div(item.pointsPossible).mul(100)
@@ -339,7 +350,7 @@ export async function saveGradeScore(
     },
   })
 
-  revalidateGradebookPaths(item.classSectionId, grader.id)
+  revalidateGradebookPaths(item.classSectionId, parsed.data.studentId)
   return { ok: true, message: "Score saved." }
 }
 
@@ -445,6 +456,40 @@ export async function calculateFinalGrades(
   }
 }
 
+async function transitionReviewedGrades(
+  classSectionId: string,
+  reviewKey: FormDataEntryValue | null,
+  operation: "publish" | "finalize"
+) {
+  const publish = operation === "publish"
+  const where = {
+    classSectionId,
+    status: publish ? FinalGradeStatus.DRAFT : FinalGradeStatus.PUBLISHED,
+  }
+  return getPrismaClient().$transaction(async (tx) => {
+    // Serialize with recalculation and reject a confirmation from an outdated gradebook.
+    await tx.$queryRaw`SELECT "id" FROM "ClassSection" WHERE "id" = ${classSectionId} FOR UPDATE`
+    const current = await tx.finalGrade.findMany({
+      where,
+      select: { id: true, updatedAt: true },
+    })
+    if (!current.length || gradeReviewKey(current) !== reviewKey) return []
+    return tx.finalGrade.updateManyAndReturn({
+      where: { ...where, id: { in: current.map(({ id }) => id) } },
+      data: publish
+        ? { status: FinalGradeStatus.PUBLISHED, publishedAt: new Date() }
+        : { status: FinalGradeStatus.FINALIZED },
+      select: {
+        id: true,
+        studentId: true,
+        classSection: {
+          select: { organizationId: true, campusId: true, course: { select: { title: true } } },
+        },
+      },
+    })
+  })
+}
+
 export async function publishFinalGrades(
   _previousState: GradebookActionState,
   formData: FormData
@@ -452,28 +497,17 @@ export async function publishFinalGrades(
   const classSectionId = String(formData.get("classSectionId") ?? "")
   const manager = await requireGradebookManager(classSectionId)
 
-  const prisma = getPrismaClient()
-  await prisma.finalGrade.updateMany({
-    where: { classSectionId, status: FinalGradeStatus.DRAFT },
-    data: {
-      status: FinalGradeStatus.PUBLISHED,
-      publishedAt: new Date(),
-    },
-  })
-  const grades = await prisma.finalGrade.findMany({
-    where: { classSectionId },
-    include: {
-      classSection: {
-        include: { course: true },
-      },
-    },
-  })
-  const classSection = grades[0]?.classSection
+  const grades = await transitionReviewedGrades(classSectionId, formData.get("gradeReview"), "publish")
+  revalidateGradebookPaths(classSectionId)
+  if (!grades.length) {
+    return { ok: false, message: "Nothing published. Review the latest draft grades and try again." }
+  }
+  const { classSection } = grades[0]
 
-  await Promise.all(
+  const notices = await Promise.allSettled(
     grades.flatMap((grade) => [
       createNotification({
-        actionUrl: `/student/classes/${classSectionId}`,
+        actionUrl: `/student/classes/${classSectionId}?tab=grades`,
         actorUserId: manager.id,
         entityId: grade.id,
         entityType: "FinalGrade",
@@ -483,7 +517,7 @@ export async function publishFinalGrades(
         userId: grade.studentId,
       }),
       notifyLinkedParentsForStudent(grade.studentId, {
-        actionUrl: `/parent/students/${grade.studentId}`,
+        actionUrl: `/parent/students/${grade.studentId}/classes/${classSectionId}?tab=grades`,
         actorUserId: manager.id,
         entityId: grade.id,
         entityType: "FinalGrade",
@@ -494,23 +528,22 @@ export async function publishFinalGrades(
     ])
   )
 
-  if (classSection) {
-    await writeAuditLog({
-      action: "final_grade.publish",
-      actorUserId: manager.id,
-      campusId: classSection.campusId,
-      entityId: classSectionId,
-      entityType: "ClassSection",
-      metadata: {
-        gradeCount: grades.length,
-      },
-      organizationId: classSection.organizationId,
-      summary: `Published final grades for ${classSection.course.title}.`,
-    })
+  const notificationFailures = notices.filter((notice) => notice.status === "rejected").length
+  await writeAuditLog({
+    action: "final_grade.publish",
+    actorUserId: manager.id,
+    campusId: classSection.campusId,
+    entityId: classSectionId,
+    entityType: "ClassSection",
+    metadata: { gradeCount: grades.length, notificationFailures },
+    organizationId: classSection.organizationId,
+    summary: `Published final grades for ${classSection.course.title}.`,
+  })
+  revalidatePath("/notifications")
+  return {
+    ok: true,
+    message: `Grades published: ${grades.length}.${notificationFailures ? " Some notifications could not be sent." : ""}`,
   }
-
-  revalidateGradebookPaths(classSectionId)
-  return { ok: true, message: "Final grades published." }
 }
 
 export async function finalizeFinalGrades(
@@ -520,33 +553,23 @@ export async function finalizeFinalGrades(
   const classSectionId = String(formData.get("classSectionId") ?? "")
   const manager = await requireGradebookManager(classSectionId)
 
-  const prisma = getPrismaClient()
-  await prisma.finalGrade.updateMany({
-    where: { classSectionId, status: { not: FinalGradeStatus.FINALIZED } },
-    data: {
-      status: FinalGradeStatus.FINALIZED,
-      publishedAt: new Date(),
-    },
-  })
-  const classSection = await prisma.classSection.findUnique({
-    where: { id: classSectionId },
-    include: { course: true },
-  })
-
-  if (classSection) {
-    await writeAuditLog({
-      action: "final_grade.finalize",
-      actorUserId: manager.id,
-      campusId: classSection.campusId,
-      entityId: classSectionId,
-      entityType: "ClassSection",
-      organizationId: classSection.organizationId,
-      summary: `Finalized final grades for ${classSection.course.title}.`,
-    })
-  }
-
+  const grades = await transitionReviewedGrades(classSectionId, formData.get("gradeReview"), "finalize")
   revalidateGradebookPaths(classSectionId)
-  return { ok: true, message: "Final grades finalized." }
+  if (!grades.length) {
+    return { ok: false, message: "Nothing finalized. Review the latest published grades and try again." }
+  }
+  const { classSection } = grades[0]
+  await writeAuditLog({
+    action: "final_grade.finalize",
+    actorUserId: manager.id,
+    campusId: classSection.campusId,
+    entityId: classSectionId,
+    entityType: "ClassSection",
+    organizationId: classSection.organizationId,
+    metadata: { gradeCount: grades.length },
+    summary: `Finalized published grades for ${classSection.course.title}.`,
+  })
+  return { ok: true, message: `Grades finalized: ${grades.length}. Drafts were left unchanged.` }
 }
 
 export async function generateTranscriptsForClassSection(

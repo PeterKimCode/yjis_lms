@@ -6,6 +6,11 @@ export type StudentTask = {
   status: string; kind: "Assignment" | "Exams / Quiz"
 }
 export type TaskGroups = Record<"today" | "soon" | "overdue" | "undated", StudentTask[]>
+
+export function isAvailableRetake(task: StudentTask) {
+  return task.kind === "Exams / Quiz" && task.submitted && task.status === "Available"
+}
+
 export function groupStudentTasks(tasks: StudentTask[], now = new Date()): TaskGroups {
   const groups: TaskGroups = { today: [], soon: [], overdue: [], undated: [] }
   const day = (date: Date, zone: string) => {
@@ -14,7 +19,7 @@ export function groupStudentTasks(tasks: StudentTask[], now = new Date()): TaskG
     return `${values.get("year")}-${values.get("month")}-${values.get("day")}`
   }
   for (const task of tasks) {
-    if (task.submitted && task.status !== "Available") continue
+    if (task.submitted && !isAvailableRetake(task)) continue
     if (!task.dueAt) { if (task.status === "Available") groups.undated.push(task); continue }
     if (task.dueAt < now) { if (!task.submitted) groups.overdue.push(task); continue }
     const today = day(now, task.timeZone)

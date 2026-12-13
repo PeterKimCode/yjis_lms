@@ -4,7 +4,7 @@ import { Switch } from "@/components/ui/switch"
 import { HelpTooltip } from "@/components/help-tooltip"
 
 import Link from "next/link"
-import { useState, useTransition } from "react"
+import { useEffect, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -39,38 +39,85 @@ export function UserEnrollmentPanel({ userId, data: initialData }: { userId: str
     active: student.isActive, places: "", lessonCompletion: "", href: `/admin/users/${student.id}`,
   }))
   const eligible = rows.filter((row) => row.status === "NOT_ENROLLED" && row.active).map((row) => row.id)
-  const chosen = selected.filter((id) => eligible.includes(id))
+  const selectedHere = eligible.filter((id) => selected.includes(id))
+  const offPageCount = selected.length - selectedHere.length
+  const maxSelections = 100
   const currentQuery: Query = { userId, page: data.page, q: data.q, tab: data.tab, sectionId: data.sectionId }
 
-  async function reload(overrides: Partial<Query> = {}) {
+  useEffect(() => {
+    if (!selected.length) return
+    function beforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault()
+      event.returnValue = ""
+    }
+    function onLink(event: MouseEvent) {
+      const link = event.target instanceof Element ? event.target.closest("a[href]") : null
+      if (!(link instanceof HTMLAnchorElement) || link.target === "_blank" || link.hasAttribute("download") ||
+        link.origin !== window.location.origin || link.pathname === window.location.pathname ||
+        event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.defaultPrevented) return
+      if (!window.confirm(`Leave without enrolling ${selected.length} selection(s)?`)) {
+        event.preventDefault()
+        event.stopPropagation()
+      }
+    }
+    document.addEventListener("click", onLink, true)
+    window.addEventListener("beforeunload", beforeUnload)
+    return () => {
+      document.removeEventListener("click", onLink, true)
+      window.removeEventListener("beforeunload", beforeUnload)
+    }
+  }, [selected.length])
+
+  async function reload(overrides: Partial<Query> = {}, clearSelection = false) {
     const result = await loadUserEnrollmentPage({ ...currentQuery, ...overrides })
     if (!result) throw new Error("Unavailable")
     setData(result)
-    setSelected([])
+    if (clearSelection) {
+      setSelected([])
+    } else if (result.sectionId !== data.sectionId || result.mode !== data.mode) {
+      setSelected([])
+      if (selected.length) setMessage("The class or role changed. Review the new list and select again.")
+    } else {
+      // Never carry a selection whose enrollment or active status changed while paging.
+      const changedIds = result.mode === "student"
+        ? result.sections.filter(item => !result.subjectActive || item.enrollments.length).map(item => item.id)
+        : result.students.filter(student => !student.isActive ||
+            result.sections[0]?.enrollments.some(enrollment => enrollment.studentId === student.id)).map(student => student.id)
+      if (selected.some(id => changedIds.includes(id))) {
+        setSelected(selected.filter(id => !changedIds.includes(id)))
+        setMessage("Some selections are no longer available and were removed. Check the count before enrolling.")
+      }
+    }
   }
   function navigate(overrides: Partial<Query>) {
+    const next = { ...currentQuery, ...overrides }
+    const scopeChanged = next.sectionId !== data.sectionId || next.tab !== data.tab || next.q.trim() !== data.q
+    if (selected.length && scopeChanged &&
+      !window.confirm(`Changing the class or filters clears ${selected.length} enrollment selection(s). Continue?`)) return
     startTransition(async () => {
       setMessage("")
-      try { await reload(overrides) }
+      try { await reload(overrides, scopeChanged) }
       catch { setMessage("Unable to load results. Please try again.") }
     })
   }
   function enroll() {
+    if (offPageCount && !window.confirm(`Enroll all ${selected.length} selections, including ${offPageCount} on other pages?`)) return
     startTransition(async () => {
       try {
-        const result = await enrollFromUserPage({ userId, mode: data.mode, sectionId: data.sectionId, selectedIds: chosen })
+        const result = await enrollFromUserPage({ userId, mode: data.mode, sectionId: data.sectionId, selectedIds: selected })
         setMessage(result.message)
         window.dispatchEvent(new CustomEvent("lms-toast", { detail: { message: result.message, tone: result.ok ? "success" : "error" } }))
         if (result.ok) {
           setSelected([])
-          try { await reload() } catch { setMessage("Enrollment saved. Refresh to see the updated list.") }
+          try { await reload({}, true) } catch { setMessage("Enrollment saved. Refresh to see the updated list.") }
           router.refresh()
         }
       } catch { setMessage("Could not enroll. Please try again.") }
     })
   }
   function checkbox(row: typeof rows[number]) {
-    return <Switch aria-label={`Select ${row.name} for enrollment`} checked={chosen.includes(row.id)} disabled={pending || !eligible.includes(row.id)}
+    return <Switch aria-label={`Select ${row.name} for enrollment`} checked={selectedHere.includes(row.id)}
+      disabled={pending || !eligible.includes(row.id) || (selected.length >= maxSelections && !selectedHere.includes(row.id))}
       onChange={(event) => setSelected((values) => event.target.checked ? [...values, row.id] : values.filter((id) => id !== row.id))} />
   }
   function status(row: typeof rows[number]) {
@@ -102,16 +149,23 @@ export function UserEnrollmentPanel({ userId, data: initialData }: { userId: str
           value={search} onChange={(event) => setSearch(event.target.value)} />
         <Button disabled={pending} type="submit" variant="outline">Search</Button>
       </form>
-      <div className="flex flex-wrap items-center gap-3 text-sm"><span>{chosen.length} selected for enrollment</span>
-        <Button disabled={pending || !chosen.length} onClick={enroll}>Enroll selected</Button>
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        <span aria-live="polite">{selected.length} selected for enrollment{offPageCount ? ` · ${offPageCount} on other pages` : ""}</span>
+        <Button disabled={pending || !selected.length} onClick={enroll}>Enroll selected</Button>
+        {selected.length ? <Button disabled={pending} variant="outline" onClick={() => setSelected([])}>Clear all selections</Button> : null}
         <span className="text-muted-foreground" role="status">{pending ? "Updating..." : `${rows.length} of ${data.total} shown`}</span>
       </div>
       {message ? <p role="status" className="text-sm">{message}</p> : null}
       <label className="flex min-h-11 items-center gap-2 text-sm">
-        <Switch disabled={pending || !eligible.length} checked={eligible.length > 0 && chosen.length === eligible.length}
-          onChange={(event) => setSelected(event.target.checked ? eligible : [])} />Select all available results for enrollment
-        <HelpTooltip>Selection is only for bulk enrollment. Turn on the classes or students to register, then press Enroll selected. The Status column shows the current enrollment status.</HelpTooltip>
+        <Switch disabled={pending || !eligible.length || offPageCount + eligible.length > maxSelections}
+          checked={eligible.length > 0 && selectedHere.length === eligible.length}
+          onChange={(event) => setSelected(event.target.checked ? [...new Set([...selected, ...eligible])] : selected.filter(id => !eligible.includes(id)))} />
+        Select all available results on this page
+        <HelpTooltip>Selections are kept across pages for the same class and filters. Enroll up to 100 at a time.</HelpTooltip>
       </label>
+      {offPageCount + eligible.length > maxSelections || selected.length >= maxSelections ? (
+        <p role="status" className="text-sm">Select up to {maxSelections} at a time. {maxSelections - selected.length} more available.</p>
+      ) : null}
       <div className="divide-y border-y md:hidden">
         {!rows.length ? <p className="py-4 text-sm text-muted-foreground">No matching results.</p> : null}
         {rows.map((row) => <article key={row.id} className="flex min-w-0 items-start gap-3 py-4">

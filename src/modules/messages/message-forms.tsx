@@ -1,9 +1,10 @@
 "use client"
 
-import { useActionState, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 
 import { ActionFeedback } from "@/components/action-feedback"
 import { Button } from "@/components/ui/button"
+import { useActionForm } from "@/components/use-action-form"
 import {
   editMessage,
   sendMessage,
@@ -23,6 +24,8 @@ type DirectOption = {
   userId: string
 }
 
+const sendFailure = "Delivery could not be confirmed. Your text is still here. Check the conversation before sending again."
+
 export function NewMessageForm({
   classGroupOptions,
   directOptions,
@@ -30,14 +33,21 @@ export function NewMessageForm({
   classGroupOptions: { id: string; label: string }[]
   directOptions: DirectOption[]
 }) {
-  const [state, formAction] = useActionState(
-    startConversation,
-    initialMessageActionState
-  )
   const [mode, setMode] = useState<"CLASS_SECTION" | "DIRECT" | "PARENT_TEACHER">(
     "DIRECT"
   )
   const [recipientKey, setRecipientKey] = useState("")
+  const { state, pending, onSubmit, clearFeedback } = useActionForm(
+    startConversation,
+    initialMessageActionState,
+    {
+      failureMessage: sendFailure,
+      onSuccess(form) {
+        form.reset()
+        setRecipientKey("")
+      },
+    }
+  )
   const availableModes = useMemo(() => {
     const modes: Array<{
       label: string
@@ -83,12 +93,13 @@ export function NewMessageForm({
       <summary className="cursor-pointer text-sm font-medium">
         New message
       </summary>
-      <form action={formAction} className="grid gap-3 pt-3">
+      <form method="post" onSubmit={onSubmit} onChange={clearFeedback} className="grid gap-3 pt-3">
         <label className="grid gap-1 text-sm">
           <span className="font-medium">Conversation type</span>
           <select
             className="h-9 rounded-md border bg-background px-3 text-sm"
             name="mode"
+            disabled={pending}
             value={currentMode}
             onChange={(event) => {
               setMode(event.target.value as typeof mode)
@@ -115,6 +126,7 @@ export function NewMessageForm({
             <select
               className="h-9 rounded-md border bg-background px-3 text-sm"
               name="classSectionId"
+              disabled={pending}
               required
             >
               {classGroupOptions.map((option) => (
@@ -141,6 +153,7 @@ export function NewMessageForm({
               <select
                 className="h-9 rounded-md border bg-background px-3 text-sm"
                 name="recipientUserId"
+                disabled={pending}
                 value={recipientKey}
                 onChange={(event) => setRecipientKey(event.target.value)}
                 required
@@ -176,13 +189,14 @@ export function NewMessageForm({
             maxLength={MESSAGE_BODY_MAX_LENGTH}
             name="body"
             placeholder="Write a text message."
+            readOnly={pending}
             required
           />
         </label>
         <ActionFeedback state={state} />
         <div>
-          <Button size="sm" type="submit" disabled={!availableModes.length}>
-            Start conversation
+          <Button size="sm" type="submit" disabled={pending || !availableModes.length}>
+            {pending ? "Sending..." : "Start conversation"}
           </Button>
         </div>
       </form>
@@ -191,11 +205,18 @@ export function NewMessageForm({
 }
 
 export function MessageComposer({ conversationId }: { conversationId: string }) {
-  const [state, formAction] = useActionState(sendMessage, initialMessageActionState)
+  const { state, pending, onSubmit, clearFeedback } = useActionForm(
+    sendMessage,
+    initialMessageActionState,
+    { failureMessage: sendFailure, onSuccess: (form) => form.reset() }
+  )
 
   return (
     <form
-      action={formAction}
+      key={conversationId}
+      method="post"
+      onSubmit={onSubmit}
+      onChange={clearFeedback}
       className="lms-soft-panel grid gap-3 rounded-2xl p-4 shadow-sm"
     >
       <input name="conversationId" type="hidden" value={conversationId} />
@@ -206,13 +227,14 @@ export function MessageComposer({ conversationId }: { conversationId: string }) 
           maxLength={MESSAGE_BODY_MAX_LENGTH}
           name="body"
           placeholder="Write a text-only message."
+          readOnly={pending}
           required
         />
       </label>
       <ActionFeedback state={state} />
       <div>
-        <Button size="sm" type="submit">
-          Send
+        <Button size="sm" type="submit" disabled={pending}>
+          {pending ? "Sending..." : "Send"}
         </Button>
       </div>
     </form>
@@ -223,19 +245,17 @@ export function EditMessageForm({ body, conversationId, messageId, children }: {
   body: string; conversationId: string; messageId: string; children?: React.ReactNode
 }) {
   const [editing, setEditing] = useState(false)
-  const [error, setError] = useState("")
-  const [pending, setPending] = useState(false)
+  const { state, pending, onSubmit, clearFeedback } = useActionForm(
+    editMessage,
+    initialMessageActionState,
+    { onSuccess: () => setEditing(false) }
+  )
   if (!editing) return <><p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed">{body}</p>
-    <div className="mt-2 flex flex-wrap gap-2"><Button type="button" size="sm" variant="outline" className="bg-white text-slate-900 hover:bg-slate-100 hover:text-slate-900" onClick={() => { setError(""); setEditing(true) }}>Edit</Button>{children}</div></>
-  return <form className="mt-2 grid gap-2" action={async (data) => {
-    setPending(true)
-    try { const result = await editMessage(initialMessageActionState, data); if (result.ok) setEditing(false); else setError(result.message) }
-    catch { setError("Could not save the message. Please try again.") }
-    finally { setPending(false) }
-  }}>
+    <div className="mt-2 flex flex-wrap gap-2"><Button type="button" size="sm" variant="outline" className="bg-white text-slate-900 hover:bg-slate-100 hover:text-slate-900" onClick={() => { clearFeedback(); setEditing(true) }}>Edit</Button>{children}</div></>
+  return <form className="mt-2 grid gap-2" method="post" onSubmit={onSubmit} onChange={clearFeedback}>
     <input name="conversationId" type="hidden" value={conversationId} /><input name="messageId" type="hidden" value={messageId} />
     <textarea autoFocus aria-label="Edit message" name="body" defaultValue={body} required maxLength={MESSAGE_BODY_MAX_LENGTH} disabled={pending} className="min-h-24 w-full min-w-0 rounded-md border bg-white p-2 text-sm text-slate-900" />
-    {error ? <p role="alert" className="text-sm text-white">{error}</p> : null}
+    {!state.ok && state.message ? <p role="alert" className="text-sm text-white">{state.message}</p> : null}
     <div className="flex gap-2"><Button type="submit" size="sm" variant="outline" disabled={pending} className="bg-white text-slate-900 hover:bg-slate-100">{pending ? "Saving..." : "Save"}</Button><Button type="button" size="sm" variant="outline" disabled={pending} className="bg-white text-slate-900 hover:bg-slate-100" onClick={() => setEditing(false)}>Cancel</Button></div>
   </form>
 }

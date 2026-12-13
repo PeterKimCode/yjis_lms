@@ -135,7 +135,7 @@ async function main() {
   const response = new FormData(); response.set("assignmentId", "catalog-demo-assignment"); response.set("content", "A visiting student's reading response.")
   assert.equal((await winner.rpc(`${detail}?tab=assessments&view=assignments`, "submitAssignment", [{ ok: false, message: "" }, response])).status, 200)
   assert.equal(await db.assignmentSubmission.count({ where: { assignmentId: "catalog-demo-assignment", studentId: winnerId } }), 1)
-  const answers = new FormData(); answers.set("quizId", "catalog-demo-quiz"); answers.set("answer_catalog-demo-question", "The story explores friendship.")
+  const answers = new FormData(); answers.set("quizId", "catalog-demo-quiz"); answers.set("expectedAttemptNumber", "1"); answers.set("answer_catalog-demo-question", "The story explores friendship.")
   assert.equal((await winner.rpc(`${detail}?tab=assessments&view=quizzes`, "submitQuiz", [{ ok: false, message: "" }, answers])).status, 200)
   assert.equal(await db.quizAttempt.count({ where: { quizId: "catalog-demo-quiz", studentId: winnerId } }), 1)
   const conversation = new FormData(); conversation.set("classSectionId", "catalog-demo-class")

@@ -5,10 +5,11 @@ import { HelpTooltip } from "@/components/help-tooltip"
 import { Switch } from "@/components/ui/switch"
 
 import { AssessmentAttachments } from "@/modules/files/assessment-attachments"
+import { validateAssignmentAttachment } from "@/modules/files/upload-validation"
 import { dateTimeLocalInTimeZone, formatDateTimeInTimeZone } from "@/lib/timezone"
-import { useAssessmentSave } from "@/components/assessment-save"
+import { useActionForm } from "@/components/use-action-form"
 
-import { useActionState, useRef, useState } from "react"
+import { useActionState, useEffect, useRef, useState } from "react"
 import { useSearchParams } from "next/navigation"
 import { DraftNotice, useFormDraft } from "@/components/use-form-draft"
 
@@ -61,6 +62,8 @@ type AssignmentSubmissionValue = {
   attachments: { id: string; name: string }[]
 }
 
+type ResponseDraft = { content: string; needsFile: boolean }
+
 export function AssignmentPanel({
   assignments,
   classSectionId,
@@ -78,6 +81,18 @@ export function AssignmentPanel({
 }) {
   const query = useSearchParams()
   const [closedTaskDialogs, setClosedTaskDialogs] = useState<string[]>([])
+  // Only keep text and the fact that a file was selected while this class is open.
+  const [drafts, setDrafts] = useState<Record<string, ResponseDraft>>({})
+
+  function updateDraft(key: string, value: ResponseDraft | null) {
+    setDrafts((previous) => {
+      if (value) return { ...previous, [key]: value }
+      const next = { ...previous }
+      delete next[key]
+      return next
+    })
+  }
+
   return (
     <div className="space-y-4">
       {mode === "instructor" ? (
@@ -107,6 +122,7 @@ export function AssignmentPanel({
             const ownSubmission = assignment.submissions.find(
               (submission) => submission.studentId === userId
             )
+            const draftKey = JSON.stringify([userId, classSectionId, assignment.id, ownSubmission?.submittedAt])
 
             return (
               <TableRow key={assignment.id}>
@@ -193,6 +209,8 @@ export function AssignmentPanel({
                       ) : null}
                       <SubmissionForm
                         assignment={assignment}
+                        draft={drafts[draftKey]}
+                        updateDraft={(value) => updateDraft(draftKey, value)}
                         now={now}
                         submission={ownSubmission}
                         policy={policy}
@@ -268,7 +286,7 @@ function AssignmentForm({
   classSectionId: string
   defaultAcceptsLate: boolean
 }) {
-  const {state, pending, onSubmit} = useAssessmentSave(
+  const {state, pending, onSubmit} = useActionForm(
     saveAssignment,
     initialAssignmentActionState
   )
@@ -362,42 +380,87 @@ function DeleteAssignmentForm({ assignmentId }: { assignmentId: string }) {
 
 function SubmissionForm({
   assignment,
+  draft,
+  updateDraft,
   now,
   submission,
   policy,
 }: {
   assignment: AssignmentPanelValue
+  draft?: ResponseDraft
+  updateDraft: (draft: ResponseDraft | null) => void
   now: string
   submission?: AssignmentSubmissionValue
   policy: AssignmentPolicyValue
 }) {
-  const [content, setContent] = useState(submission?.content ?? "")
+  const form = useRef<HTMLFormElement>(null)
+  const [content, setContent] = useState(draft?.content ?? submission?.content ?? "")
+  const [needsFile, setNeedsFile] = useState(draft?.needsFile ?? false)
   const [attachment, setAttachment] = useState<File | null>(null)
   const attachmentInput = useRef<HTMLInputElement>(null)
-  const [state, formAction, pending] = useActionState(async (previous: Parameters<typeof submitAssignment>[0], data: FormData) => {
-    const result = await submitAssignment(previous, data)
-    if (result.ok) {
-      setAttachment(null)
-      if (attachmentInput.current) attachmentInput.current.value = ""
+  const { state, pending, onSubmit, clearFeedback } = useActionForm(
+    submitAssignment,
+    initialAssignmentActionState,
+    {
+      failureMessage: "Submission could not be confirmed. Your response is still here. Check the submission status before trying again.",
+      onSuccess() {
+        updateDraft(null)
+        setAttachment(null)
+        if (attachmentInput.current) attachmentInput.current.value = ""
+      },
     }
-    return result
-  }, initialAssignmentActionState)
+  )
   const blocked = submissionBlockReason(assignment, policy, Boolean(submission?.submittedAt), new Date(now))
+  const dirty = !state.ok && (content !== (submission?.content ?? "") || !!attachment || needsFile)
+  const fileCheck = attachment && validateAssignmentAttachment(attachment)
+  const fileError = attachment?.size === 0 ? "Choose a file that is not empty." : fileCheck && !fileCheck.ok ? fileCheck.message : null
 
-  async function submit(data: FormData) {
-    if (attachment) data.set("attachmentFile", attachment)
-    else data.delete("attachmentFile")
-    formAction(data)
-  }
+  useEffect(() => {
+    const element = form.current
+    if (!element || (!pending && !dirty && !draft)) return
+    function onClose(event: Event) {
+      if (pending) {
+        event.preventDefault()
+        return
+      }
+      if (!dirty) {
+        updateDraft(null)
+        return
+      }
+      const message = "Close without submitting? Your text will stay here until you leave this page." +
+        (attachment || needsFile ? " You will need to choose your file again." : "")
+      if (!window.confirm(message)) {
+        event.preventDefault()
+        return
+      }
+      updateDraft({ content, needsFile: !!attachment || needsFile })
+    }
+    function warnBeforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault()
+      event.returnValue = ""
+    }
+    element.addEventListener("lms-confirm-leave", onClose)
+    if (dirty || pending) window.addEventListener("beforeunload", warnBeforeUnload)
+    return () => {
+      element.removeEventListener("lms-confirm-leave", onClose)
+      window.removeEventListener("beforeunload", warnBeforeUnload)
+    }
+  }, [attachment, content, dirty, draft, needsFile, pending, updateDraft])
 
   return (
-    <form action={submit} className="space-y-3">
+    <form ref={form} method="post" onSubmit={onSubmit} onChange={clearFeedback} className="space-y-3">
       <input name="assignmentId" type="hidden" value={assignment.id} />
+      {draft && dirty ? (
+        <p role="status" className="text-sm">
+          Response restored on this page. These changes have not been submitted.
+        </p>
+      ) : null}
       <label className="grid gap-1 text-sm">
-        <span className="font-medium">Text response</span>
+        <span className="font-medium">Text response (required, even with a file)</span>
         <Textarea
           name="content"
           required
+          readOnly={pending}
           rows={5}
           value={content}
           onChange={(event) => setContent(event.target.value)}
@@ -405,19 +468,34 @@ function SubmissionForm({
         />
       </label>
       <label className="grid gap-1 text-sm">
-        <span className="font-medium lms-help-heading">Attachment<HelpTooltip>Allowed: PDF, Office files, text, images, CSV, ZIP. Max 20 MB.
+        <span className="font-medium lms-help-heading">Attachment (optional, up to 20 MB)<HelpTooltip>Allowed: PDF, Office files, text, images, CSV, ZIP.
         Executable/script files are blocked.</HelpTooltip></span>
         <Input
           name="attachmentFile"
           ref={attachmentInput}
-          onChange={(event) => setAttachment(event.target.files?.[0] ?? null)}
+          onChange={(event) => {
+            const file = event.target.files?.[0] ?? null
+            setAttachment(file)
+            if (file) setNeedsFile(false)
+          }}
           type="file"
-          disabled={Boolean(blocked)}
+          required={needsFile}
+          disabled={pending || Boolean(blocked)}
         />
       </label>
+      {needsFile ? (
+        <p role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+          Choose your file again. Files cannot be restored.
+          <Button type="button" variant="outline" size="sm" onClick={() => setNeedsFile(false)}>
+            Continue without a new file
+          </Button>
+        </p>
+      ) : null}
+      {fileError ? <p role="alert" className="text-sm text-destructive">{fileError}</p> : null}
       {attachment ? (
-        <p className="flex flex-wrap items-center gap-2 text-xs">Ready to upload: {attachment.name}
-          <Button type="button" variant="outline" size="sm" onClick={() => {
+        <p className="flex flex-wrap items-center gap-2 break-all text-xs">Selected: {attachment.name}
+          <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => {
+            clearFeedback()
             setAttachment(null)
             if (attachmentInput.current) attachmentInput.current.value = ""
           }}>Clear selection</Button>
@@ -437,8 +515,8 @@ function SubmissionForm({
         </p>
       ) : null}
       <ActionFeedback state={state} />
-      <Button size="sm" type="submit" disabled={pending || Boolean(blocked)}>
-        {pending ? "Submitting..." : submission ? "Update submission" : "Submit"}
+      <Button size="sm" type="submit" disabled={pending || state.ok || needsFile || Boolean(fileError || blocked)}>
+        {pending ? "Submitting..." : state.ok ? "Submitted" : submission ? "Resubmit assignment" : "Submit assignment"}
       </Button>
     </form>
   )
@@ -534,7 +612,7 @@ function SubmissionReview({ assignment, latePenalty }: { assignment: AssignmentP
                 <div className="mb-3 text-sm font-semibold">
                   Grade submission
                 </div>
-                <GradeForm assignment={assignment} submission={submission} latePenalty={latePenalty} />
+                <GradeForm key={submission.submittedAt} assignment={assignment} submission={submission} latePenalty={latePenalty} />
               </div>
             </div>
           </article>
@@ -611,33 +689,39 @@ function GradeForm({
   submission: AssignmentSubmissionValue
   latePenalty: number
 }) {
-  const [state, formAction, pending] = useActionState(
+  const { state, pending, onSubmit, clearFeedback } = useActionForm(
     gradeSubmission,
-    initialAssignmentActionState
+    initialAssignmentActionState,
+    { failureMessage: "The grade could not be confirmed. Your score and feedback are still here. Check the recorded grade before trying again." }
   )
 
   const late = assignment.dueAt && submission.submittedAt && new Date(submission.submittedAt) > new Date(assignment.dueAt)
   return (
-    <form action={formAction} className="min-w-0 space-y-2">
+    <form key={submission.gradedAt} method="post" onSubmit={onSubmit} onChange={clearFeedback} className="min-w-0 space-y-2">
       <input name="submissionId" type="hidden" value={submission.id} />
       <input name="submittedAt" type="hidden" value={submission.submittedAt ?? ""} />
       <Input
+        aria-label="Score"
         max={assignment.pointsPossible ?? undefined}
         min="0"
         name="score"
         placeholder="Score"
         step="0.01"
         type="number"
+        required
+        readOnly={pending}
         defaultValue={submission.score ?? ""}
       />
       <Textarea
+        aria-label="Feedback"
+        readOnly={pending}
         name="feedback"
         placeholder="Feedback"
         rows={2}
         defaultValue={submission.feedback ?? ""}
       />
       {late && latePenalty > 0 ? <label className="flex items-center gap-2 text-sm">
-        <Switch name="applyLatePenalty" defaultChecked={!submission.gradedAt} />
+        <Switch name="applyLatePenalty" disabled={pending} defaultChecked={!submission.gradedAt} />
         Apply {latePenalty}% late penalty to the entered score
       </label> : null}
       <ActionFeedback state={state} />

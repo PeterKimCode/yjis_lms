@@ -30,6 +30,7 @@ import { AdminUserAvatarForm } from "@/modules/admin/user-avatar-form"
 import { UserForm } from "@/modules/admin/user-form"
 import { getUserEnrollmentData } from "@/modules/admin/user-enrollment-data"
 import { UserEnrollmentPanel } from "@/modules/admin/user-enrollment-panel"
+import { usersReturnHref, type UserListFilters } from "@/modules/admin/user-list-navigation"
 
 type AdminUserDetail = NonNullable<Awaited<ReturnType<typeof getAdminUserDetail>>>
 type DetailUser = AdminUserDetail["user"]
@@ -37,8 +38,10 @@ type StudentEnrollment = DetailUser["enrollments"][number]
 
 export default async function AdminUserDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ userId: string }>
+  searchParams: Promise<UserListFilters>
 }) {
   const { userId } = await params
   const currentAdmin = await requireAdmin()
@@ -80,7 +83,7 @@ export default async function AdminUserDetailPage({
           description="Edit the user profile, role scope, student placement, family links, and student academic record."
         />
         <Button asChild variant="outline">
-          <Link href="/admin/users">Back to users</Link>
+          <Link href={usersReturnHref(await searchParams, user.id)}>Back to users</Link>
         </Button>
       </div>
 
@@ -100,7 +103,7 @@ export default async function AdminUserDetailPage({
       </div>
 
       {enrollmentData && !readOnly ? <DetailsSection title={enrollmentData.mode === "student" ? "Enrolled classes" : "Assigned classes / Student enrollment"} defaultOpen>
-        <UserEnrollmentPanel userId={user.id} data={enrollmentData} />
+        <UserEnrollmentPanel key={user.id} userId={user.id} data={enrollmentData} />
       </DetailsSection> : null}
 
       {isStudent && !isSchoolAdminOnly ? (

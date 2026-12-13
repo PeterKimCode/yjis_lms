@@ -1,5 +1,5 @@
 import "server-only"
-import { EnrollmentStatus, UserRole, type Prisma } from "@prisma/client"
+import { EnrollmentStatus, UserRole } from "@prisma/client"
 import { getPrismaClient } from "@/lib/prisma"
 import { canManageClassSection, getCurrentUser } from "@/modules/auth/permissions"
 
@@ -14,9 +14,7 @@ export async function getSmartAttendanceManager(classSectionId: string) {
   return await canManageClassSection(actor.id, classSectionId) ? actor : null
 }
 
-export function activeAttendanceEnrollment(classSectionId: string, studentId?: string): Prisma.EnrollmentWhereInput {
-  return { classSectionId, studentId, status: EnrollmentStatus.ENROLLED, student: { isActive: true } }
-}
+export { activeAttendanceEnrollment } from "./enrollment"
 
 export async function getStudentQrSessions(studentId: string) {
   const prisma = getPrismaClient()

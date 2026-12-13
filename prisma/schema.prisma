@@ -336,6 +336,7 @@ model User {
   gradedQuizAnswers                 QuizAnswer[]              @relation("GradedQuizAnswers")
   gradedGradeScores                 GradeScore[]              @relation("GradedGradeScores")
   quizAttempts                      QuizAttempt[]
+  quizResponseDrafts                QuizResponseDraft[]
   quizAnswers                       QuizAnswer[]
   gradeScores                       GradeScore[]
   finalGrades                       FinalGrade[]
@@ -1138,6 +1139,7 @@ model Quiz {
   lesson                Lesson?       @relation(fields: [lessonId], references: [id], onDelete: SetNull)
   questions             Question[]
   attempts              QuizAttempt[]
+  responseDrafts        QuizResponseDraft[]
   attachments           QuizAttachment[]
   gradeItems            GradeItem[]
   exams                 Exam[]
@@ -1192,6 +1194,21 @@ model QuestionOption {
   quizAnswers QuizAnswer[]
 
   @@index([questionId])
+}
+
+// A draft never counts as a submission, a grade or an additional attempt.
+model QuizResponseDraft {
+  quizId        String
+  studentId     String
+  attemptNumber Int
+  revision      String
+  answers       Json
+  updatedAt     DateTime @updatedAt
+  quiz          Quiz     @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  student       User     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@id([quizId, studentId])
+  @@index([studentId])
 }
 
 model QuizAttempt {

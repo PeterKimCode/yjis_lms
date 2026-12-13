@@ -5,7 +5,7 @@ import {
   requestResourceDeletion,
   reviewResourceDeletionRequest,
 } from "@/modules/admin/actions"
-import { ConfirmDeleteForm } from "@/modules/admin/delete-button"
+import { ConfirmDeleteForm, ConfirmRemoval } from "@/modules/admin/delete-button"
 
 type ResourceDeletionEntity = "course" | "classSection"
 
@@ -91,14 +91,15 @@ export function PendingResourceDeletionRequests({
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
-              <form action={reviewResourceDeletionRequest}>
-                <input name="requestId" type="hidden" value={request.id} />
-                <input name="decision" type="hidden" value="approve" />
-                <input name="returnPath" type="hidden" value={returnPath} />
-                <Button size="sm" type="submit" variant="destructive">
-                  Approve delete
-                </Button>
-              </form>
+              <ConfirmRemoval
+                action={reviewResourceDeletionRequest}
+                fields={{ requestId: request.id, decision: "approve", returnPath }}
+                label="Approve deletion"
+                title="Approve deletion?"
+                message={`${request.entityName} · ${request.organization.name}`}
+                warning="Approval permanently deletes this record if there are no blocking records."
+                confirmLabel="Approve and delete"
+              />
               <form action={reviewResourceDeletionRequest}>
                 <input name="requestId" type="hidden" value={request.id} />
                 <input name="decision" type="hidden" value="reject" />

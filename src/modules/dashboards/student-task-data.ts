@@ -10,7 +10,10 @@ export async function getStudentTaskGroups(studentId: string, now = new Date()) 
     where: { enrollments: { some: { studentId, status: "ENROLLED" } } },
     select: {
       id: true, name: true, organizationId: true, campusId: true, organization: { select: { timezone: true } },
-      assignments: { select: { id: true, title: true, dueAt: true, acceptsLate: true, submissions: { where: { studentId }, select: { submittedAt: true } } } },
+      assignments: {
+        where: { submissions: { none: { studentId, submittedAt: { not: null } } } },
+        select: { id: true, title: true, dueAt: true, acceptsLate: true },
+      },
       quizzes: { where: { isPublished: true, archivedAt: null }, select: { id: true, title: true, isPublished: true, archivedAt: true, opensAt: true, closesAt: true, maxAttempts: true, timeLimitMinutes: true, _count: { select: { questions: true } }, attempts: { where: { studentId }, orderBy: { attemptNumber: "desc" }, select: { submittedAt: true, startedAt: true } } } },
     },
   })
@@ -20,15 +23,16 @@ export async function getStudentTaskGroups(studentId: string, now = new Date()) 
     return [
       ...section.assignments.map((assignment): StudentTask => ({
         ...shared, id: `assignment:${assignment.id}`, title: assignment.title, dueAt: assignment.dueAt,
-        kind: "Assignment", submitted: assignment.submissions.some((submission) => Boolean(submission.submittedAt)),
+        kind: "Assignment", submitted: false,
         status: submissionBlockReason(assignment, policy, false, now) ? "Closed" :
           assignment.dueAt && assignment.dueAt < now ? "Late submission allowed" : "Available",
         href: `/student/classes/${section.id}?tab=assessments&view=assignments&assignmentId=${assignment.id}`,
       })),
       ...section.quizzes.map((quiz): StudentTask => {
         const latest = quiz.attempts[0]
-        const deadline = latest && !latest.submittedAt ? assessmentAttemptDeadline(quiz, latest.startedAt) : null
-        const active = Boolean(deadline && deadline >= now)
+        const inProgress = latest && !latest.submittedAt ? latest : null
+        const deadline = inProgress ? assessmentAttemptDeadline(quiz, inProgress.startedAt) : null
+        const active = Boolean(inProgress && (!deadline || deadline >= now))
         return {
           ...shared, id: `quiz:${quiz.id}`, title: quiz.title, dueAt: active ? deadline : quiz.closesAt, opensAt: quiz.opensAt,
           kind: "Exams / Quiz", submitted: !active && quiz.attempts.some((attempt) => Boolean(attempt.submittedAt)),

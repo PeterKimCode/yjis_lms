@@ -12,6 +12,7 @@ import {
   requireAnyRole,
 } from "@/modules/auth/permissions"
 import { validateAssessmentAnswers } from "./answer-validation"
+import { checkDraft, draftRevision } from "./response-draft"
 import { assessmentAvailability, assessmentAttemptDeadline } from "./availability"
 import { saveEditorQuiz } from "./editor-service"
 import type { QuizActionState } from "@/modules/quizzes/action-state"
@@ -488,6 +489,69 @@ function blockedAssessmentMessage(availability: ReturnType<typeof assessmentAvai
   return "This assessment is unavailable."
 }
 
+async function enrolled(tx: Prisma.TransactionClient, classSectionId: string, studentId: string) {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "Enrollment" WHERE "classSectionId" = ${classSectionId}
+      AND "studentId" = ${studentId} AND "status" = 'ENROLLED' FOR UPDATE`
+  return rows.length === 1
+}
+
+const draftSchema = z.object({
+  quizId: requiredString,
+  attemptId: z.string().optional(),
+  attemptNumber: z.number().int().positive(),
+  revision: z.string().max(64),
+  answers: z.record(z.string().max(100), z.string().max(50_000)),
+})
+
+export async function saveQuizResponse(input: z.infer<typeof draftSchema>): Promise<
+  { ok: true; revision: string; savedAt: string } | { ok: false; message: string }
+> {
+  const student = await requireAnyRole([UserRole.STUDENT])
+  const parsed = draftSchema.safeParse(input)
+  if (!parsed.success) return { ok: false, message: "Draft not saved. Check the length of each answer." }
+  const { quizId, attemptId, attemptNumber, answers, revision } = parsed.data
+  const studentId = student.id
+  const unavailable = { ok: false, message: "Draft not saved. This attempt is no longer available." } as const
+  return getPrismaClient().$transaction(async tx => {
+    // Quiz first, then the student's enrollment. Different students can autosave
+    // concurrently, but not across the final submission or a second tab's write.
+    await tx.$queryRaw`SELECT "id" FROM "Quiz" WHERE "id" = ${quizId} FOR SHARE`
+    const quiz = await tx.quiz.findUnique({
+      where: { id: quizId },
+      include: {
+        questions: { select: { id: true, type: true, options: { select: { id: true } } } },
+        attempts: { where: { studentId }, orderBy: { attemptNumber: "desc" } },
+      },
+    })
+    if (!quiz || !(await enrolled(tx, quiz.classSectionId, studentId))) return unavailable
+    const latest = quiz.attempts[0]
+    const active = latest && !latest.submittedAt ? latest : null
+    if (active?.id !== attemptId || (quiz.timeLimitMinutes && !active) ||
+        (active?.attemptNumber ?? (latest?.attemptNumber ?? 0) + 1) !== attemptNumber) return unavailable
+    const now = new Date()
+    const deadline = active && assessmentAttemptDeadline(quiz, active.startedAt)
+    if ((deadline && deadline < now) ||
+        assessmentAvailability(quiz, quiz.attempts.length - (active ? 1 : 0), quiz.questions.length, now) !== "Available")
+      return unavailable
+    if (!checkDraft(quiz.questions, answers)) return { ok: false, message: "Draft not saved. Check the questions and choices." }
+    const where = { quizId_studentId: { quizId, studentId } }
+    const existing = await tx.quizResponseDraft.findUnique({ where })
+    if (draftRevision(existing, attemptNumber) !== revision) {
+      // A retry after losing the success response is safe if the stored paper matches exactly.
+      if (existing && existing.attemptNumber === attemptNumber && existing.answers &&
+          Object.keys(existing.answers).length === Object.keys(answers).length &&
+          Object.entries(answers).every(([key, value]) => (existing.answers as Record<string, string>)[key] === value)) {
+        return { ok: true, revision: existing.revision, savedAt: existing.updatedAt.toISOString() }
+      }
+      return { ok: false, message: "A different draft was saved. Copy your changes before refreshing." }
+    }
+    const data = { attemptNumber, answers, revision: crypto.randomUUID() }
+    const saved = await tx.quizResponseDraft.upsert({ where, create: { ...data, quizId, studentId }, update: data })
+    return { ok: true, revision: saved.revision, savedAt: saved.updatedAt.toISOString() }
+  })
+}
+
 export async function startTimedAssessment(
   _previousState: QuizActionState,
   formData: FormData
@@ -506,16 +570,20 @@ export async function startTimedAssessment(
       include: { _count: { select: { questions: true } }, attempts: { where: { studentId: student.id }, orderBy: { attemptNumber: "desc" } } },
     })
     if (!quiz?.timeLimitMinutes) return { ok: false, message: "This assessment does not require a timed start." }
+    if (!(await enrolled(tx, quiz.classSectionId, student.id))) return { ok: false, message: "Active enrollment is required." }
     const now = new Date()
     const latest = quiz.attempts[0]
     const deadline = latest && !latest.submittedAt ? assessmentAttemptDeadline(quiz, latest.startedAt) : null
     const resume = deadline && now <= deadline
     const availability = assessmentAvailability(quiz, quiz.attempts.length - (resume ? 1 : 0), quiz._count.questions, now)
     if (availability !== "Available") return { ok: false, message: blockedAssessmentMessage(availability) }
-    if (!resume) await tx.quizAttempt.create({ data: {
-      organizationId: quiz.organizationId, quizId, studentId: student.id, startedAt: now,
-      attemptNumber: (latest?.attemptNumber ?? 0) + 1,
-    } })
+    if (!resume) {
+      await tx.quizResponseDraft.deleteMany({ where: { quizId, studentId: student.id } })
+      await tx.quizAttempt.create({ data: {
+        organizationId: quiz.organizationId, quizId, studentId: student.id, startedAt: now,
+        attemptNumber: (latest?.attemptNumber ?? 0) + 1,
+      } })
+    }
     return { ok: true, message: "" }
   })
   if (result.ok) revalidatePath(`/student/classes/${section.classSectionId}`)
@@ -544,15 +612,15 @@ export async function submitQuiz(
         attempts: { where: { studentId: student.id }, orderBy: { attemptNumber: "desc" } },
       },
     })
-    if (!quiz) return { ok: false, message: "This assessment is unavailable." }
+    if (!quiz || !(await enrolled(tx, quiz.classSectionId, student.id))) return { ok: false, message: "This assessment is unavailable." }
     const now = new Date()
     const latest = quiz.attempts[0]
     const active = latest && !latest.submittedAt && attemptId === latest.id ? latest : null
     const nextAttemptNumber = (latest?.attemptNumber ?? 0) + 1
-    if (!active && typeof expected === "string" && expected !== String(nextAttemptNumber)) {
+    if (!active && expected !== String(nextAttemptNumber)) {
       return { ok: false, message: "This attempt was already submitted or changed. Refresh to see its status." }
     }
-    if ((quiz.timeLimitMinutes || attemptId) && !active) {
+    if ((quiz.timeLimitMinutes || attemptId || (latest && !latest.submittedAt)) && !active) {
       return { ok: false, message: "Start or reopen the current attempt before submitting." }
     }
     const deadline = active ? assessmentAttemptDeadline(quiz, active.startedAt) : null
@@ -560,6 +628,10 @@ export async function submitQuiz(
     const availability = assessmentAvailability(quiz, quiz.attempts.length - (active ? 1 : 0), quiz.questions.length, now)
     if (availability !== "Available") return { ok: false, message: blockedAssessmentMessage(availability) }
 
+    const draft = await tx.quizResponseDraft.findUnique({ where: { quizId_studentId: { quizId, studentId: student.id } } })
+    if (draftRevision(draft, active?.attemptNumber ?? nextAttemptNumber) !== (formData.get("draftRevision") ?? "")) {
+      return { ok: false, message: "The saved answers changed. Copy your changes and refresh before submitting." }
+    }
     const fieldErrors = validateAssessmentAnswers(quiz.questions, formData)
     if (Object.keys(fieldErrors).length) return { ok: false, message: "Check your answers.", fieldErrors }
     const answers = quiz.questions.map((question) => gradeAutoAnswer(question, formData))
@@ -581,6 +653,7 @@ export async function submitQuiz(
         attemptNumber: nextAttemptNumber, startedAt: now,
       } })
     }
+    if (draft) await tx.quizResponseDraft.delete({ where: { quizId_studentId: { quizId, studentId: student.id } } })
     return { ok: true, message: needsManual ? "Quiz submitted. Manual grading is pending." : "Quiz submitted and graded." }
   })
   if (result.ok) {

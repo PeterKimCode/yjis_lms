@@ -12,6 +12,7 @@ import {
   saveHomeroom,
 } from "@/modules/admin/actions"
 import { ClassSectionClientForm } from "@/modules/admin/class-section-form"
+import { ConfirmRemoval } from "@/modules/admin/delete-button"
 import { SearchableSelect } from "@/modules/admin/searchable-select"
 import {
   AdminSelect,
@@ -23,6 +24,7 @@ import {
   TableRow,
 } from "@/modules/admin/components"
 import { getAcademicSetupOptions } from "@/modules/admin/data"
+import { canReview } from "@/modules/catalog/rules"
 
 export type AdminData = Awaited<ReturnType<typeof getAcademicSetupOptions>>
 export type ClassSection = AdminData["classSections"][number]
@@ -170,61 +172,73 @@ export function EnrollmentManagement({
           empty="No students enrolled."
           headers={["Student", "Email", "Grade", "Homeroom", "Status", "Action"]}
           minWidth="min-w-[860px]"
-          rows={section.enrollments.map((enrollment) => (
-            <TableRow key={enrollment.id}>
-              <TableCell className="font-medium">
-                {enrollment.student.name}
-              </TableCell>
-              <TableCell>{enrollment.student.email ?? "-"}</TableCell>
-              <TableCell>
-                {enrollment.student.studentProfile?.currentGradeLevel?.name ??
-                  "-"}
-              </TableCell>
-              <TableCell>
-                {enrollment.student.studentProfile?.homeroom?.name ?? "-"}
-              </TableCell>
-              <TableCell>
-                <form action={saveEnrollment} className="flex gap-2">
-                  <input
-                    name="classSectionId"
-                    type="hidden"
-                    value={section.id}
+          rows={section.enrollments.map((enrollment) => {
+            const external = enrollment.student.organizationId !== section.organizationId
+            const canUpdate = !external || (
+              enrollment.status === EnrollmentStatus.ENROLLED &&
+              canReview(data.user.roleAssignments, section)
+            )
+            return (
+              <TableRow key={enrollment.id}>
+                <TableCell className="font-medium">
+                  {enrollment.student.name}
+                </TableCell>
+                <TableCell>{enrollment.student.email ?? "-"}</TableCell>
+                <TableCell>
+                  {enrollment.student.studentProfile?.currentGradeLevel?.name ??
+                    "-"}
+                </TableCell>
+                <TableCell>
+                  {enrollment.student.studentProfile?.homeroom?.name ?? "-"}
+                </TableCell>
+                <TableCell>
+                  {canUpdate ? <form action={saveEnrollment} className="flex flex-wrap gap-2">
+                    <input name="enrollmentId" type="hidden" value={enrollment.id} />
+                    <input
+                      name="classSectionId"
+                      type="hidden"
+                      value={section.id}
+                    />
+                    <input
+                      name="studentId"
+                      type="hidden"
+                      value={enrollment.studentId}
+                    />
+                    <select
+                      aria-label={`Enrollment status for ${enrollment.student.name}`}
+                      className="h-9 max-w-full rounded-lg border border-input bg-background px-2 text-sm"
+                      name="status"
+                      defaultValue={external ? "" : enrollment.status}
+                      required
+                    >
+                      {Object.values(EnrollmentStatus).map((status) => (
+                        <option key={status} value={external && status === EnrollmentStatus.ENROLLED ? "" : status}>
+                          {status}
+                        </option>
+                      ))}
+                    </select>
+                    <Button size="sm" type="submit" variant="outline">
+                      Update
+                    </Button>
+                  </form> : <span>{enrollment.status}</span>}
+                </TableCell>
+                <TableCell>
+                  <ConfirmRemoval
+                    action={removeEnrollment}
+                    fields={{ enrollmentId: enrollment.id }}
+                    label="Remove record"
+                    title="Delete enrollment record?"
+                    message={`${enrollment.student.name} · ${section.name}`}
+                    warning={canUpdate
+                      ? "This permanently removes the enrollment. To keep the record, cancel and update the status to WITHDRAWN or DROPPED."
+                      : "This permanently removes the enrollment record, including its status."}
+                    confirmLabel="Delete enrollment record"
+                    pendingLabel="Removing..."
                   />
-                  <input
-                    name="studentId"
-                    type="hidden"
-                    value={enrollment.studentId}
-                  />
-                  <select
-                    className="h-8 rounded-lg border border-input bg-background px-2 text-xs"
-                    name="status"
-                    defaultValue={enrollment.status}
-                  >
-                    {Object.values(EnrollmentStatus).map((status) => (
-                      <option key={status} value={status}>
-                        {status}
-                      </option>
-                    ))}
-                  </select>
-                  <Button size="sm" type="submit" variant="outline">
-                    Update
-                  </Button>
-                </form>
-              </TableCell>
-              <TableCell>
-                <form action={removeEnrollment}>
-                  <input
-                    name="enrollmentId"
-                    type="hidden"
-                    value={enrollment.id}
-                  />
-                  <Button size="sm" type="submit" variant="outline">
-                    Remove
-                  </Button>
-                </form>
-              </TableCell>
-            </TableRow>
-          ))}
+                </TableCell>
+              </TableRow>
+            )
+          })}
         />
       </FormCard>
       <div className="space-y-4">

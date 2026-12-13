@@ -252,7 +252,7 @@ export async function deleteAssignment(
 
 const submissionSchema = z.object({
   assignmentId: requiredString,
-  content: requiredString,
+  content: z.string().trim().min(1, "Enter a text response, even if you attach a file."),
 })
 
 export async function submitAssignment(
@@ -300,6 +300,9 @@ export async function submitAssignment(
     where: { id: assignment.classSectionId }, select: { organizationId: true, campusId: true },
   })
   const { assignment: policy } = await resolvePolicies({ ...context, classSectionId: assignment.classSectionId })
+  if (file instanceof File && file.name && !file.size) {
+    return { ok: false, message: "Choose a file that is not empty." }
+  }
   const upload = file instanceof File && file.size > 0 ? validateAssignmentAttachment(file) : null
   if (upload && !upload.ok) return { ok: false, message: upload.message }
 
@@ -316,7 +319,7 @@ export async function submitAssignment(
       }))
     } catch (error) {
       console.error("Assignment attachment upload failed", error)
-      return { ok: false, message: "Could not upload the attachment. Try submitting again." }
+      return { ok: false, message: "File upload failed. Nothing was submitted. Check the file and your connection, then submit again." }
     }
   }
 
@@ -369,7 +372,7 @@ export async function submitAssignment(
     if (objectKey && !(await prisma.fileAsset.findUnique({
       where: { bucket_objectKey: { bucket, objectKey } }, select: { id: true },
     }).then(Boolean).catch(() => true))) await discardUpload()
-    return { ok: false, message: "Could not confirm the submission. Refresh before trying again." }
+    return { ok: false, message: "Submission could not be confirmed. Keep this page open and check your submission status in another tab before trying again." }
   }
   if (!result.submission) {
     await discardUpload()
@@ -388,7 +391,7 @@ export async function submitAssignment(
 
   revalidatePath(`/student/classes/${assignment.classSectionId}`)
   revalidatePath(`/instructor/classes/${assignment.classSectionId}`)
-  return { ok: true, message: "Submission saved." }
+  return { ok: true, message: upload ? "Assignment submitted with your file." : "Assignment submitted." }
 }
 
 const gradeSchema = z.object({

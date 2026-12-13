@@ -9,9 +9,11 @@ import { assessmentTypeLabel } from "./assessment-types"
 import { formatDateTimeInTimeZone } from "@/lib/timezone"
 import { QuizEditor } from "./quiz-editor"
 import { assessmentAvailability, assessmentAttemptDeadline } from "./availability"
-import { useActionState, useEffect, useRef, useState } from "react"
+import { useActionState, useEffect, useState } from "react"
 
 import { ActionFeedback } from "@/components/action-feedback"
+import { useActionForm } from "@/components/use-action-form"
+import { useResponseDraft } from "./use-response-draft"
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -39,6 +41,7 @@ type QuestionType = "MULTIPLE_CHOICE" | "TRUE_FALSE" | "SHORT_ANSWER" | "ESSAY"
 
 export type QuizPanelValue = {
   id: string
+  draft?: { answers: Record<string, string>; revision: string; savedAt: string }
   assessmentType: string
   location: string | null
   timeZone: string
@@ -171,7 +174,7 @@ export function QuizPanel({
                 </summary>
                 <div className="pt-4">
                   <StudentAssessmentPaper
-                    key={latest?.id ?? "not-started"}
+                    key={JSON.stringify([userId, latest?.id])}
                     quiz={quiz}
                     now={now}
                     attempt={latest}
@@ -230,7 +233,8 @@ export function StudentAssessmentPaper({
   const [startState, startAction, starting] = useActionState(startTimedAssessment, initialQuizActionState)
   const [liveNow, setLiveNow] = useState(now)
   const inProgress = attempt && !attempt.submittedAt ? attempt : null
-  const deadline = inProgress ? assessmentAttemptDeadline(quiz, inProgress.startedAt) : null
+  const deadline = inProgress ? assessmentAttemptDeadline(quiz, inProgress.startedAt)
+    : quiz.closesAt ? new Date(quiz.closesAt) : null
   const deadlineMs = deadline?.getTime()
   const remaining = deadlineMs === undefined ? null : Math.max(0, Math.ceil((deadlineMs - new Date(liveNow).getTime()) / 1000))
   const active = inProgress && (deadlineMs === undefined || new Date(liveNow).getTime() <= deadlineMs) ? inProgress : null
@@ -239,13 +243,22 @@ export function StudentAssessmentPaper({
   const canRetake = Boolean(attempt?.submittedAt) && available === "Available"
 
   useEffect(() => {
-    if (deadlineMs === undefined) return
+    if (preview || deadlineMs === undefined || deadlineMs < new Date(now).getTime()) return
     const elapsedFrom = performance.now()
     const checkedAt = new Date(now).getTime()
-    const update = () => setLiveNow(new Date(checkedAt + performance.now() - elapsedFrom).toISOString())
-    const timer = window.setInterval(update, 1000)
-    return () => window.clearInterval(timer)
-  }, [deadlineMs, now])
+    // Only a live, timed attempt needs per-second renders. Each paper on
+    // the class page stays mounted even while its details are collapsed.
+    let timer: number
+    const update = () => {
+      const current = checkedAt + performance.now() - elapsedFrom
+      if (inProgress || current > deadlineMs) setLiveNow(new Date(current).toISOString())
+      if (current <= deadlineMs) {
+        timer = window.setTimeout(update, Math.min(inProgress ? 1000 : 86_400_000, deadlineMs - current + 1))
+      }
+    }
+    timer = window.setTimeout(update, Math.min(inProgress ? 1000 : 86_400_000, deadlineMs - checkedAt + 1))
+    return () => window.clearTimeout(timer)
+  }, [deadlineMs, now, preview, inProgress])
   return (
     <div className="space-y-4 text-sm">
       {preview ? (
@@ -264,6 +277,7 @@ export function StudentAssessmentPaper({
       ) : null}
       {attempt?.submittedAt && !preview && !retaking ? (
         <>
+        <p role="status">Submitted {formatDateTimeInTimeZone(new Date(attempt.submittedAt), quiz.timeZone)}</p>
         {
         shouldShowQuizResults(quiz) && attempt.gradedAt ? (
           <StudentResult quiz={quiz} attempt={attempt} />
@@ -271,7 +285,9 @@ export function StudentAssessmentPaper({
           <p>Results are not available yet.</p>
         )
         }
-        {canRetake ? <Button type="button" variant="outline" onClick={() => setRetaking(true)}>Start next attempt</Button> : null}
+        {canRetake ? <Button type="button" variant="outline" onClick={() => setRetaking(true)}>
+          {quiz.draft ? "Resume draft" : "Start next attempt"}
+        </Button> : null}
         </>
       ) : (
         !preview && wasTimed && !active && (!inProgress || !quiz.questions.length) ? (
@@ -355,42 +371,54 @@ function QuizAttemptForm({
   attemptId?: string
   expired?: boolean
 }) {
-  const [state, formAction, pending] = useActionState(submitQuiz, initialQuizActionState)
-  const [answers, setAnswers] = useState<Record<string, string>>({})
-  const formRef = useRef<HTMLFormElement>(null)
+  const draft = useResponseDraft(quiz, attemptId, preview)
+  const { state, onSubmit, pending } = useActionForm(
+    (previous, form) => draft.submit(form, data => submitQuiz(previous, data)),
+    initialQuizActionState,
+    { failureMessage: "Submission could not be confirmed. Your answers are still here. Check your connection and retry." }
+  )
   const availability = availabilityLabel(quiz, now, attemptId ? 1 : 0)
   const blocked = expired || !quiz.questions.length || availability !== "Available"
-
-  useEffect(() => {
-    if (!state.fieldErrors) return
-    formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
-  }, [state])
 
   if (blocked && !preview && !quiz.questions.length) {
     return <p className="text-sm text-muted-foreground">{availability}</p>
   }
 
   return (
-    <form ref={formRef} action={preview ? undefined : formAction}
-      onSubmit={preview ? (event) => event.preventDefault() : undefined} className="space-y-4">
+    <form method="post" onSubmit={event => {
+      event.preventDefault()
+      if (preview || blocked || pending || state.ok) return
+      if (window.confirm(`Submit “${quiz.title}” for grading? You cannot edit this attempt after final submission.`)) {
+        void onSubmit(event)
+      }
+    }} className="space-y-4">
       <input name="quizId" type="hidden" value={quiz.id} />
       {attemptId ? <input name="attemptId" type="hidden" value={attemptId} /> :
-        <input name="expectedAttemptNumber" type="hidden" value={1 + quiz.attempts.reduce((last, attempt) => Math.max(last, attempt.attemptNumber), 0)} />}
+        <input name="expectedAttemptNumber" type="hidden" value={draft.attemptNumber} />}
       {quiz.questions.map((question) => (
-        <QuestionInput key={question.id} question={question} value={answers[question.id] ?? ""}
-          onChange={(value) => setAnswers((values) => ({ ...values, [question.id]: value }))}
+        <QuestionInput key={question.id} question={question} value={draft.answers[question.id] ?? ""}
+          disabled={!preview && (blocked || pending || state.ok)}
+          onChange={(value) => { draft.change(question.id, value) }}
           error={state.fieldErrors?.[question.id] ?? state.fieldErrors?.[`answer_${question.id}`]} />
       ))}
+      {!preview && !blocked && !state.ok && !pending ? (
+        <div role="status" className="flex flex-wrap items-center gap-2">
+          {draft.error || (draft.saving ? "Saving draft…" : draft.dirty ? "Unsaved changes" :
+            draft.savedAt ? `Draft saved · ${formatDateTimeInTimeZone(new Date(draft.savedAt), quiz.timeZone)} · Not submitted` : "Not submitted")}
+          {draft.error ? <Button type="button" variant="outline" size="sm" onClick={draft.retry}>Retry draft save</Button> : null}
+        </div>
+      ) : null}
       <ActionFeedback state={state} />
       {blocked && !preview ? <p className="text-sm text-destructive">{expired ? "The time limit for this attempt has ended." : availability}</p> : null}
-      <Button size="sm" type="submit" disabled={preview || pending || blocked}>
-        {preview ? "Preview only" : pending ? "Submitting..." : "Submit answers"}
+      <Button size="sm" type="submit" disabled={preview || pending || blocked || state.ok}>
+        {preview ? "Preview only" : pending ? "Submitting..." : state.ok ? "Submitted" : "Submit final answers"}
       </Button>
     </form>
   )
 }
 
-function QuestionInput({ question, value, onChange, error }: {
+function QuestionInput({ question, value, onChange, error, disabled }: {
+  disabled: boolean
   question: QuestionValue
   value: string
   onChange: (value: string) => void
@@ -400,7 +428,7 @@ function QuestionInput({ question, value, onChange, error }: {
   const choices = question.type === "TRUE_FALSE" ? [{ id: "true", text: "True" }, { id: "false", text: "False" }] : question.options
   const validation = { "aria-invalid": Boolean(error), "aria-describedby": error ? `${name}-error` : undefined }
   return (
-    <fieldset className="min-w-0 space-y-2 rounded-md border p-3">
+    <fieldset disabled={disabled} className="min-w-0 space-y-2 rounded-md border p-3">
       <legend className="max-w-full wrap-break-word px-1 text-sm font-medium">
         {question.prompt} <span className="text-muted-foreground">({question.points} pts)</span>
       </legend>
