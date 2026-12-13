@@ -75,7 +75,7 @@ export async function getUserEnrollmentData(userId: string, query: Query = {}) {
       course: { select: { title: true } }, campus: { select: { name: true } },
       term: { select: { name: true } }, gradeLevel: { select: { name: true } },
       instructors: { select: { instructor: { select: { name: true } } } },
-      enrollments: { where: { studentId: student ? user.id : { in: students.map((item) => item.id) } }, select: { studentId: true, status: true } },
+      enrollments: { where: { studentId: student ? user.id : { in: students.map((item) => item.id) } }, select: { id: true, studentId: true, status: true } },
       _count: { select: { enrollments: { where: { status: "ENROLLED" } }, lessons: { where: { isPublished: true } } } },
     },
   })

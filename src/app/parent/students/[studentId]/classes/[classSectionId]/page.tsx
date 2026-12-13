@@ -27,7 +27,7 @@ export default async function ParentClassPage({ params, searchParams }: {
   // Both the exact parent-child relation and this child's enrollment are required.
   const relation = await getPrismaClient().parentStudentRelation.findUnique({
     where: { parentId_studentId: { parentId: parent.id, studentId } },
-    select: { student: { select: { name: true, enrollments: { where: { classSectionId }, select: { id: true } } } } },
+    select: { student: { select: { name: true, enrollments: { where: { classSectionId }, select: { status: true } } } } },
   })
   if (!relation?.student.enrollments.length) notFound()
   const section = await getClassSectionDetail(studentId, classSectionId, { publishedLessonsOnly: true })
@@ -39,9 +39,15 @@ export default async function ParentClassPage({ params, searchParams }: {
   const policies = await resolvePolicies({ organizationId: section.organizationId, campusId: section.campusId, classSectionId })
   const attendance = getAttendanceSummary(records, policies.attendance)
 
-  return <DashboardPage title={section.name} description={`${relation.student.name} · ${section.course.title} · ${section.term?.name ?? "No term"}`}>
-    <InstructorClassTabs classSectionId={classSectionId} basePath={path} selection={selection}
-      actions={<Button asChild size="sm" variant="outline"><Link href="/messages">Messages</Link></Button>} />
+  return <DashboardPage title={section.name} description={`${relation.student.name} · ${section.course.title} · ${section.term?.name ?? "No term"}`}
+    actions={<>
+      <Button asChild size="lg" variant="outline" className="h-auto min-h-11 max-w-full py-2 whitespace-normal [overflow-wrap:anywhere]"><Link href={`/parent/students/${studentId}`}>{relation.student.name}</Link></Button>
+      {relation.student.enrollments[0].status === "ENROLLED" && <Button asChild size="lg" variant="outline">
+        <Link href={`/parent/students/${studentId}?classId=${classSectionId}#contact-teacher`}>Contact teacher</Link>
+      </Button>}
+      <Button asChild size="lg" variant="outline"><Link href="/messages">Messages</Link></Button>
+    </>}>
+    <InstructorClassTabs classSectionId={classSectionId} basePath={path} selection={selection} />
     {selection.section === "lessons" ? <SectionBlock id="lessons" title="Lessons">
       <SimpleTable empty="No published lessons yet." headers={["Title", "Type", "Progress", "Status"]} rows={section.lessons.map((lesson) => {
         const progress = lesson.videoProgress.find((item) => item.studentId === studentId)

@@ -65,6 +65,23 @@ export async function getStudentClasses() {
           campus: true,
           course: true,
           term: true,
+          organization: { select: { timezone: true } },
+          lessons: {
+            where: { isPublished: true },
+            orderBy: [{ week: { sort: "asc", nulls: "last" } }, { sequence: "asc" }, { id: "asc" }],
+            select: {
+              id: true, title: true, durationSeconds: true, availableFrom: true, availableUntil: true,
+              videoProgress: {
+                where: { studentId: user.id, materialId: null },
+                orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+                take: 1,
+                select: {
+                  completed: true, percentComplete: true, lastPositionSeconds: true,
+                  lastWatchedAt: true, durationSeconds: true, updatedAt: true,
+                },
+              },
+            },
+          },
           instructors: {
             include: {
               instructor: true,

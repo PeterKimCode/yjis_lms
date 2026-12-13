@@ -1,7 +1,8 @@
+import Image from "next/image"
 import Link from "next/link"
 import { NavigationVisibility } from "@/components/navigation-visibility"
 import type { ReactNode } from "react"
-import { Bell, BookOpen, Home, LogIn, MessageSquare } from "lucide-react"
+import { Bell, BookOpen, Home, LogIn, MessageSquare, NotebookPen } from "lucide-react"
 
 import { BackButton } from "@/components/back-button"
 import { CurrentNavLink } from "@/components/current-nav-link"
@@ -31,62 +32,52 @@ export async function AppNavigation() {
     : "/"
   const headerTitle = headerUser?.organization?.name ?? "Learning Management System"
 
+  const logoId = headerUser?.organization?.logoFileAssetId
+
   return (
     <NavigationVisibility>
-      <header className="sticky top-0 z-50 border-b border-slate-200 bg-white text-zinc-900">
-        <div className="flex h-14 w-full items-center justify-between gap-2 px-3 sm:h-16 sm:px-6">
-          <Link
-            className="min-w-0 flex-1 truncate text-sm font-semibold text-zinc-900 sm:text-base"
-            href="/"
-            title={headerTitle}
-          >
-            <span className="block truncate sm:hidden">
-              {session?.user ? headerTitle : "LMS"}
+      <header className="sticky top-0 z-40 flex h-16 items-center border-b bg-white lg:h-[68px]">
+        <div className="flex w-full items-center justify-between gap-1 px-2 sm:gap-3 sm:px-6">
+          {session?.user && <div id="workspace-menu" className="shrink-0 empty:hidden lg:hidden" />}
+          <Link href={dashboardHref} title={headerTitle} className="flex min-w-0 flex-1 items-center gap-2 rounded-md sm:gap-3">
+            <Image src={logoId ? `/api/files/${logoId}/download?disposition=inline&thumbnail=1` : "/icon.svg"}
+              alt="" width={40} height={40} unoptimized className="size-8 shrink-0 object-contain sm:size-10" />
+            <span className="line-clamp-3 min-w-0 text-sm font-semibold leading-tight [overflow-wrap:anywhere] min-[375px]:text-base sm:line-clamp-2 lg:text-[19px]">
+              {headerTitle}
             </span>
-            <span className="hidden truncate sm:block">{headerTitle}</span>
+            {headerUser?.organization && <span className="hidden shrink-0 border-l pl-3 text-[15px] text-muted-foreground xl:block">Learning Management System</span>}
           </Link>
-          <nav aria-label="Account navigation" className="flex shrink-0 items-center gap-1 sm:gap-2">
+          <nav aria-label="Account navigation" className="flex shrink-0 items-center sm:gap-2">
             {session?.user ? (
               <>
-                <SessionCountdown compact />
+                <div className="hidden md:block"><SessionCountdown compact /></div>
                 <Button
                   asChild
-                  className="text-zinc-700 hover:bg-slate-100 hover:text-black"
-                  size="icon-sm"
-                  variant="ghost"
-                >
-                  <Link href={dashboardHref} title="Dashboard">
-                    <Home />
-                    <span className="sr-only">Dashboard</span>
-                  </Link>
-                </Button>
-                <Button
-                  asChild
-                  className="relative hidden text-zinc-700 hover:bg-slate-100 hover:text-black md:inline-flex"
-                  size="icon-sm"
+                  className="relative hidden size-11 md:inline-flex"
+                  size="icon"
                   variant="ghost"
                 >
                   <Link href="/messages" title="Messages">
-                    <MessageSquare />
+                    <MessageSquare className="size-5" />
                     <span className="sr-only">Messages</span>
                     <NavBadge count={unreadMessages} />
                   </Link>
                 </Button>
                 <Button
                   asChild
-                  className="relative hidden text-zinc-700 hover:bg-slate-100 hover:text-black md:inline-flex"
-                  size="icon-sm"
+                  className="relative size-11"
+                  size="icon"
                   variant="ghost"
                 >
                   <Link href="/notifications" title="Notifications">
-                    <Bell />
+                    <Bell className="size-5" />
                     <span className="sr-only">Notifications</span>
                     <NavBadge count={unreadNotifications} />
                   </Link>
                 </Button>
-                <div className="hidden text-right md:block">
-                  <p className="text-sm font-medium text-zinc-900">{session.user.name}</p>
-                  <p className="text-xs text-slate-500">{roleSummary}</p>
+                <div className="hidden max-w-36 text-right lg:block">
+                  <p className="truncate text-sm font-semibold" title={session.user.name ?? undefined}>{session.user.name}</p>
+                  <p className="truncate text-sm text-muted-foreground" title={roleSummary}>{roleSummary.replaceAll("_", " ")}</p>
                 </div>
                 <AvatarMenu
                   avatarUrl={
@@ -98,7 +89,7 @@ export async function AppNavigation() {
                   userName={session.user.name ?? session.user.email ?? "User"}
                 />
                 <BackButton
-                  className="border-slate-300 bg-white text-zinc-800 hover:bg-slate-100"
+                  className="hidden size-11 md:inline-flex"
                   showLabel={false}
                 />
               </>
@@ -144,7 +135,7 @@ async function getHeaderUser(userId: string) {
         select: { id: true },
       },
       organization: {
-        select: { name: true },
+        select: { name: true, logoFileAssetId: true },
       },
     },
   })
@@ -154,7 +145,7 @@ async function getHeaderUser(userId: string) {
 
 function NavBadge({ count }: { count: number }) {
   return count ? (
-    <span className="absolute -right-1.5 -top-1.5 flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 py-0.5 text-[10px] leading-none text-primary-foreground ring-2 ring-white">
+    <span className="absolute right-0 top-0 flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 py-0.5 text-[10px] leading-none text-primary-foreground ring-2 ring-white">
       {count > 99 ? "99+" : count}
     </span>
   ) : null
@@ -172,21 +163,22 @@ function MobileBottomNavigation({
   unreadNotifications: number
 }) {
   return (
-    <nav aria-label="Mobile navigation" style={{ bottom: "calc(0.75rem + env(safe-area-inset-bottom))" }} className="fixed inset-x-3 z-40 grid grid-cols-4 rounded-xl border border-slate-200 bg-white/95 p-1.5 text-slate-700 shadow-lg md:hidden">
+    <nav aria-label="Mobile navigation" className="mobile-navigation fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t bg-white pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] md:hidden">
       <MobileNavLink href={dashboardHref} icon={<Home />} label="Home" />
-      <MobileNavLink href={classHref} icon={<BookOpen />} label="Classes" />
+      <MobileNavLink href={classHref} icon={<BookOpen />} label={dashboardHref === "/parent" ? "Children" : "Classes"} />
+      {dashboardHref === "/student" && <MobileNavLink href="/student/tasks" icon={<NotebookPen />} label="Tasks" />}
       <MobileNavLink
         badge={unreadMessages}
         href="/messages"
         icon={<MessageSquare />}
         label="Messages"
       />
-      <MobileNavLink
+      {dashboardHref !== "/student" && <MobileNavLink
         badge={unreadNotifications}
         href="/notifications"
         icon={<Bell />}
         label="Alerts"
-      />
+      />}
     </nav>
   )
 }
@@ -205,13 +197,13 @@ function MobileNavLink({
   return (
     <CurrentNavLink
       exact={label === "Home"}
-      className="relative flex min-w-0 flex-col items-center gap-1 rounded-lg px-2 py-2 text-xs font-medium hover:bg-slate-100 aria-[current=page]:bg-blue-50 aria-[current=page]:text-blue-700"
+      className="relative flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-md py-1 text-[13px] font-medium hover:bg-sidebar aria-[current=page]:bg-sidebar aria-[current=page]:text-primary"
       href={href}
     >
-      <span className="[&_svg]:h-4 [&_svg]:w-4">{icon}</span>
+      <span className="[&_svg]:size-5">{icon}</span>
       <span className="truncate">{label}</span>
       {badge ? (
-        <span className="absolute right-3 top-1 flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] leading-4 text-primary-foreground">
+        <span className="absolute right-1 top-0 flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] leading-4 text-primary-foreground">
           {badge > 99 ? "99+" : badge}
         </span>
       ) : null}

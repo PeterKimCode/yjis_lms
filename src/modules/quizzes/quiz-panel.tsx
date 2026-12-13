@@ -126,8 +126,13 @@ export function QuizPanel({
   userId: string
 }) {
   const query = useSearchParams()
+  const selected = mode === "student" ? quizzes.find(quiz => quiz.id === query.get("quizId")) : undefined
+  const listHref = `/student/classes/${classSectionId}?tab=assessments&view=quizzes`
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 space-y-4 wrap-anywhere">
+      {selected ? <Button asChild size="lg" variant="outline">
+        <Link href={listHref}>Back to Exams / Quiz</Link>
+      </Button> : null}
       {mode === "instructor" ? (
         <Button asChild>
           <Link href={`/instructor/classes/${classSectionId}/quizzes/new`}>
@@ -136,7 +141,7 @@ export function QuizPanel({
         </Button>
       ) : null}
       {!quizzes.length ? <EmptyState>No assessments yet.</EmptyState> : null}
-      {quizzes.map((quiz) => {
+      {(selected ? [selected] : quizzes).map((quiz) => {
         const ownAttempts = quiz.attempts.filter(
             (attempt) => attempt.studentId === userId
           ),
@@ -145,7 +150,7 @@ export function QuizPanel({
           <article
             key={quiz.id}
             id={`assessment-${quiz.id}`}
-            className="min-w-0 rounded-xl border bg-white px-4 py-3 text-sm"
+            className="min-w-0 space-y-4 border-b bg-white py-3 text-sm last:border-0"
           >
             <AssessmentHeader quiz={quiz} />
             {mode === "instructor" ? (
@@ -166,21 +171,22 @@ export function QuizPanel({
                 </Button>
                 <DeleteAssessment id={quiz.id} />
               </div>
+            ) : selected ? (
+              <StudentAssessmentPaper
+                key={JSON.stringify([userId, latest?.id])}
+                quiz={quiz}
+                now={now}
+                attempt={latest}
+              />
             ) : (
-              <details open={query.get("quizId") === quiz.id ? true : undefined}>
-                <summary className="cursor-pointer font-medium text-primary">
-                  Open assessment{" "}
-                  {latest ? `· ${getQuizAttemptStatus(latest)}` : ""}
-                </summary>
-                <div className="pt-4">
-                  <StudentAssessmentPaper
-                    key={JSON.stringify([userId, latest?.id])}
-                    quiz={quiz}
-                    now={now}
-                    attempt={latest}
-                  />
-                </div>
-              </details>
+              <div className="flex flex-wrap items-center gap-3">
+                <Button asChild variant="outline" size="lg">
+                  <Link href={`${listHref}&quizId=${quiz.id}`} aria-label={`Open assessment: ${quiz.title}`}>
+                    {quiz.draft ? "Resume draft" : "Open assessment"}
+                  </Link>
+                </Button>
+                {latest ? <span>{getQuizAttemptStatus(latest)}</span> : null}
+              </div>
             )}
           </article>
         )
@@ -209,7 +215,7 @@ function DeleteAssessment({ id }: { id: string }) {
 export function AssessmentHeader({ quiz }: { quiz: QuizPanelValue }) {
   return (
     <header className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-      <h2 className="min-w-0 break-words text-base font-semibold">{quiz.title}</h2>
+      <h2 className="min-w-0 wrap-anywhere text-xl font-semibold">{quiz.title}</h2>
       <StatusBadge label={quiz.isPublished ? "Published" : "Draft"} value={quiz.isPublished ? "PUBLISHED" : "DRAFT"} />
       <span className="text-muted-foreground">{assessmentTypeLabel(quiz.assessmentType)} · {quiz.pointsPossible ?? totalPoints(quiz)} points</span>
       <span><span className="font-medium">Starts: </span>{formatDateTimeInTimeZone(quiz.opensAt ? new Date(quiz.opensAt) : null, quiz.timeZone)}</span>
@@ -218,6 +224,38 @@ export function AssessmentHeader({ quiz }: { quiz: QuizPanelValue }) {
     </header>
   )
 }
+function ExamPaper({ files }: { files: QuizPanelValue["attachments"] }) {
+  const [selection, setSelection] = useState<string>()
+  const file = files.find(item => item.id === selection) ?? files[0]
+  const url = `/api/files/${file.id}/download`
+  return (
+    <section className="min-w-0 space-y-3 rounded-lg border p-3 sm:p-4">
+      <h3 className="text-xl font-semibold">Exam paper</h3>
+      {files.length > 1 ? (
+        <div className="flex flex-wrap gap-2">
+          {files.map(item => (
+            <Button key={item.id} type="button" variant={file.id === item.id ? "default" : "outline"}
+              className="h-auto min-h-11 max-w-full wrap-anywhere whitespace-normal"
+              aria-pressed={file.id === item.id} onClick={() => setSelection(item.id)}>
+              {item.name}
+            </Button>
+          ))}
+        </div>
+      ) : <p className="wrap-anywhere text-sm">{file.name}</p>}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button asChild size="lg" variant="outline">
+          <a href={`${url}?disposition=inline`} target="_blank" rel="noopener noreferrer">View PDF</a>
+        </Button>
+        <Button asChild size="lg" variant="outline"><a download href={url}>Download</a></Button>
+      </div>
+      {file.name.toLowerCase().endsWith(".pdf") ? (
+        <iframe title={`Exam PDF: ${file.name}`} src={`${url}?disposition=inline`}
+          className="block h-[42dvh] w-full rounded-md border md:h-[58dvh]" />
+      ) : null}
+    </section>
+  )
+}
+
 export function StudentAssessmentPaper({
   quiz,
   now,
@@ -246,8 +284,7 @@ export function StudentAssessmentPaper({
     if (preview || deadlineMs === undefined || deadlineMs < new Date(now).getTime()) return
     const elapsedFrom = performance.now()
     const checkedAt = new Date(now).getTime()
-    // Only a live, timed attempt needs per-second renders. Each paper on
-    // the class page stays mounted even while its details are collapsed.
+    // Only a live, timed attempt needs per-second renders.
     let timer: number
     const update = () => {
       const current = checkedAt + performance.now() - elapsedFrom
@@ -260,7 +297,7 @@ export function StudentAssessmentPaper({
     return () => window.clearTimeout(timer)
   }, [deadlineMs, now, preview, inProgress])
   return (
-    <div className="space-y-4 text-sm">
+    <div className="min-w-0 space-y-5 wrap-anywhere text-base leading-relaxed">
       {preview ? (
         <p className="rounded-lg border bg-muted/30 p-3">
           Student preview — answers are not saved.
@@ -269,52 +306,60 @@ export function StudentAssessmentPaper({
       {quiz.description ? (
         <p className="whitespace-pre-wrap">{quiz.description}</p>
       ) : null}
-      <AssessmentAttachments attachments={quiz.attachments} />
-      {quiz.legacyScore ? (
-        <p className="rounded-lg border p-3 font-medium">
-          Recorded score: {quiz.legacyScore.score} / {quiz.legacyScore.possible}
+      {active && remaining !== null ? (
+        <p role="timer" className="w-fit rounded-md bg-amber-50 px-3 py-2 font-semibold text-amber-950 tabular-nums">
+          Time remaining {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, "0")}
         </p>
       ) : null}
-      {attempt?.submittedAt && !preview && !retaking ? (
-        <>
-        <p role="status">Submitted {formatDateTimeInTimeZone(new Date(attempt.submittedAt), quiz.timeZone)}</p>
-        {
-        shouldShowQuizResults(quiz) && attempt.gradedAt ? (
-          <StudentResult quiz={quiz} attempt={attempt} />
-        ) : (
-          <p>Results are not available yet.</p>
-        )
-        }
-        {canRetake ? <Button type="button" variant="outline" onClick={() => setRetaking(true)}>
-          {quiz.draft ? "Resume draft" : "Start next attempt"}
-        </Button> : null}
-        </>
-      ) : (
-        !preview && wasTimed && !active && (!inProgress || !quiz.questions.length) ? (
-          <form action={startAction} className="space-y-2">
-            <input type="hidden" name="quizId" value={quiz.id} />
-            {inProgress && remaining === 0 ? <p role="status">This attempt has expired.</p> : null}
-            {quiz.timeLimitMinutes ? <p>Time limit {quiz.timeLimitMinutes} minutes</p> : null}
-            <Button type="submit" disabled={starting || available !== "Available"}>
-              {starting ? "Starting..." : available === "Available" ? "Start timed assessment" : available}
-            </Button>
-            <ActionFeedback state={startState} />
-          </form>
-        ) : (
-          <>
-            {active && remaining !== null ? <p className="font-medium tabular-nums">Time remaining {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, "0")}</p> : null}
-            <QuizAttemptForm quiz={quiz} now={liveNow} preview={preview} attemptId={inProgress?.id}
-              expired={Boolean(inProgress && !active)} />
-            {inProgress && !active && available === "Available" ? (
+      <div className={quiz.attachments.length ? "grid items-start gap-6 md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]" : undefined}>
+        {quiz.attachments.length ? <ExamPaper files={quiz.attachments} /> : null}
+        <div className="min-w-0 space-y-4">
+          {quiz.legacyScore ? (
+            <p className="rounded-lg border p-3 font-medium">
+              Recorded score: {quiz.legacyScore.score} / {quiz.legacyScore.possible}
+            </p>
+          ) : null}
+          {attempt?.submittedAt && !preview && !retaking ? (
+            <>
+            <p role="status">Submitted {formatDateTimeInTimeZone(new Date(attempt.submittedAt), quiz.timeZone)}</p>
+            {
+            shouldShowQuizResults(quiz) && attempt.gradedAt ? (
+              <StudentResult quiz={quiz} attempt={attempt} />
+            ) : (
+              <p>Results are not available yet.</p>
+            )
+            }
+            {canRetake ? <Button type="button" variant="outline" onClick={() => setRetaking(true)}>
+              {quiz.draft ? "Resume draft" : "Start next attempt"}
+            </Button> : null}
+            </>
+          ) : (
+            !preview && wasTimed && !active && (!inProgress || !quiz.questions.length) ? (
               <form action={startAction} className="space-y-2">
                 <input type="hidden" name="quizId" value={quiz.id} />
-                <Button type="submit" disabled={starting}>Start next timed attempt</Button>
+                {inProgress && remaining === 0 ? <p role="status">This attempt has expired.</p> : null}
+                {quiz.timeLimitMinutes ? <p>Time limit {quiz.timeLimitMinutes} minutes</p> : null}
+                <Button type="submit" disabled={starting || available !== "Available"}>
+                  {starting ? "Starting..." : available === "Available" ? "Start timed assessment" : available}
+                </Button>
                 <ActionFeedback state={startState} />
               </form>
-            ) : null}
-          </>
-        )
-      )}
+            ) : (
+              <>
+                <QuizAttemptForm quiz={quiz} now={liveNow} preview={preview} attemptId={inProgress?.id}
+                  expired={Boolean(inProgress && !active)} />
+                {inProgress && !active && available === "Available" ? (
+                  <form action={startAction} className="space-y-2">
+                    <input type="hidden" name="quizId" value={quiz.id} />
+                    <Button type="submit" disabled={starting}>Start next timed attempt</Button>
+                    <ActionFeedback state={startState} />
+                  </form>
+                ) : null}
+              </>
+            )
+          )}
+        </div>
+      </div>
     </div>
   )
 }
@@ -391,18 +436,18 @@ function QuizAttemptForm({
       if (window.confirm(`Submit “${quiz.title}” for grading? You cannot edit this attempt after final submission.`)) {
         void onSubmit(event)
       }
-    }} className="space-y-4">
+    }} className="min-w-0 space-y-5 pb-[env(safe-area-inset-bottom)]">
       <input name="quizId" type="hidden" value={quiz.id} />
       {attemptId ? <input name="attemptId" type="hidden" value={attemptId} /> :
         <input name="expectedAttemptNumber" type="hidden" value={draft.attemptNumber} />}
-      {quiz.questions.map((question) => (
-        <QuestionInput key={question.id} question={question} value={draft.answers[question.id] ?? ""}
+      {quiz.questions.map((question, index) => (
+        <QuestionInput key={question.id} number={index + 1} question={question} value={draft.answers[question.id] ?? ""}
           disabled={!preview && (blocked || pending || state.ok)}
           onChange={(value) => { draft.change(question.id, value) }}
           error={state.fieldErrors?.[question.id] ?? state.fieldErrors?.[`answer_${question.id}`]} />
       ))}
       {!preview && !blocked && !state.ok && !pending ? (
-        <div role="status" className="flex flex-wrap items-center gap-2">
+        <div role="status" className={`flex flex-wrap items-center gap-2 rounded-md px-3 py-2 text-sm font-medium ${draft.error ? "bg-red-50 text-red-800" : "bg-amber-50 text-amber-950"}`}>
           {draft.error || (draft.saving ? "Saving draft…" : draft.dirty ? "Unsaved changes" :
             draft.savedAt ? `Draft saved · ${formatDateTimeInTimeZone(new Date(draft.savedAt), quiz.timeZone)} · Not submitted` : "Not submitted")}
           {draft.error ? <Button type="button" variant="outline" size="sm" onClick={draft.retry}>Retry draft save</Button> : null}
@@ -410,14 +455,15 @@ function QuizAttemptForm({
       ) : null}
       <ActionFeedback state={state} />
       {blocked && !preview ? <p className="text-sm text-destructive">{expired ? "The time limit for this attempt has ended." : availability}</p> : null}
-      <Button size="sm" type="submit" disabled={preview || pending || blocked || state.ok}>
+      <Button size="lg" className="w-full scroll-my-24" type="submit" disabled={preview || pending || blocked || state.ok}>
         {preview ? "Preview only" : pending ? "Submitting..." : state.ok ? "Submitted" : "Submit final answers"}
       </Button>
     </form>
   )
 }
 
-function QuestionInput({ question, value, onChange, error, disabled }: {
+function QuestionInput({ question, number, value, onChange, error, disabled }: {
+  number: number
   disabled: boolean
   question: QuestionValue
   value: string
@@ -428,18 +474,18 @@ function QuestionInput({ question, value, onChange, error, disabled }: {
   const choices = question.type === "TRUE_FALSE" ? [{ id: "true", text: "True" }, { id: "false", text: "False" }] : question.options
   const validation = { "aria-invalid": Boolean(error), "aria-describedby": error ? `${name}-error` : undefined }
   return (
-    <fieldset disabled={disabled} className="min-w-0 space-y-2 rounded-md border p-3">
-      <legend className="max-w-full wrap-break-word px-1 text-sm font-medium">
-        {question.prompt} <span className="text-muted-foreground">({question.points} pts)</span>
+    <fieldset disabled={disabled} className="min-w-0 space-y-2">
+      <legend className="mb-2 max-w-full wrap-anywhere whitespace-pre-wrap text-base font-semibold">
+        {number}. {question.prompt} <span className="text-sm font-normal text-muted-foreground">({question.points} pts)</span>
       </legend>
       {question.type === "MULTIPLE_CHOICE" || question.type === "TRUE_FALSE" ? choices.map((option) => (
-        <label className="flex gap-2 text-sm" key={option.id}>
-          <input name={name} type="radio" value={option.id} checked={value === option.id}
+        <label className="flex min-h-11 cursor-pointer items-center gap-3 text-base" key={option.id}>
+          <input name={name} type="radio" className="size-5 shrink-0 accent-primary" value={option.id} checked={value === option.id}
             onChange={() => onChange(option.id)} required {...validation} />
           {option.text}
         </label>
       )) : <Textarea aria-label={question.prompt} name={name} value={value} onChange={(event) => onChange(event.target.value)}
-        className={question.type === "ESSAY" ? "min-h-40" : "min-h-20"}
+        className={`scroll-my-24 text-base md:text-base ${question.type === "ESSAY" ? "min-h-40" : "min-h-20"}`}
         required rows={question.type === "ESSAY" ? 5 : 2} {...validation} />}
       {error ? <p id={`${name}-error`} role="alert" className="text-sm text-destructive">{error}</p> : null}
     </fieldset>

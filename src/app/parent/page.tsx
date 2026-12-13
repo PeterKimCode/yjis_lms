@@ -1,3 +1,6 @@
+import { notFound } from "next/navigation"
+import { schoolTime } from "@/modules/attendance/school-rules"
+import { ChildTabs, FamilyOverview, getFamilySnapshot } from "./family-overview"
 import { BentoGrid } from "@/modules/dashboards/bento-grid"
 import {
   DashboardPage,
@@ -18,14 +21,19 @@ import { getQuizAttemptStatus } from "@/modules/quizzes/status"
 
 export const metadata = { title: "Parent dashboard" }
 
-export default async function ParentPage() {
+export default async function ParentPage({ searchParams }: { searchParams: Promise<{ student?: string }> }) {
   const user = await requireAuth()
   const [{ relations }, unreadMessages, unreadNotifications] = await Promise.all([
     getParentStudents(),
     getUnreadMessageCountForCurrentUser(),
     getUnreadNotificationCount(user.id),
   ])
-  const studentIds = relations.map((relation) => relation.student.id)
+  const { student } = await searchParams
+  const selected = student ? relations.find(item => item.studentId === student) : relations.find(item => item.isPrimary) ?? relations[0]
+  if (student && !selected) notFound()
+  const snapshot = selected ? await getFamilySnapshot(user.id, selected.studentId) : null
+  if (selected && !snapshot) notFound()
+  const studentIds = snapshot ? [snapshot.id] : []
   const exams = studentIds.length ? await getPrismaClient().quiz.findMany({
     where: { isPublished: true, archivedAt: null, classSection: { enrollments: { some: { studentId: { in: studentIds }, status: "ENROLLED" } } } },
     select: {
@@ -38,20 +46,24 @@ export default async function ParentPage() {
 
   return (
     <DashboardPage
-      userName={user.name ?? "there"}
-      title="Parent dashboard"
-      description="Linked students and their current learning activity."
+      title="Family overview"
+      description="Attendance, assignments and messages for your linked students."
+      actions={snapshot && <span className="text-muted-foreground">{schoolTime(new Date(), snapshot.organization.timezone).date}</span>}
       tone="parent"
     >
-      <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+      {snapshot ? <>
+        <ChildTabs studentId={snapshot.id} students={relations.map(item => item.student)} />
+        <FamilyOverview student={snapshot} />
+      </> : <p>No linked students yet. Please contact your school to link a student.</p>}
+      {snapshot && <section className="space-y-3">
         <h2 className="text-lg font-semibold">Exams / Quiz · latest published</h2>
-        <SimpleTable empty="No published exams or quizzes yet." headers={["Exams / Quiz", "Student / Class", "Starts", "Ends", "Status", "Open"]} rows={exams.flatMap((exam) => relations.filter((relation) => relation.student.enrollments.some((enrollment) => enrollment.classSectionId === exam.classSectionId && enrollment.status === "ENROLLED")).map((relation) => {
-          const attempts = exam.attempts.filter((attempt) => attempt.studentId === relation.student.id)
+        <SimpleTable empty="No published exams or quizzes yet." headers={["Exams / Quiz", "Class", "Starts", "Ends", "Status", "Open"]} rows={exams.map((exam) => {
+          const attempts = exam.attempts
           const zone = exam.classSection.organization.timezone || "Asia/Seoul"
-          return <TableRow key={`${exam.id}:${relation.student.id}`}><TableCell className="font-medium">{exam.title}</TableCell><TableCell>{relation.student.name} · {exam.classSection.name}</TableCell><TableCell>{formatDateTimeInTimeZone(exam.opensAt, zone)}</TableCell><TableCell>{formatDateTimeInTimeZone(exam.closesAt, zone)}</TableCell><TableCell>{attempts[0] ? getQuizAttemptStatus(attempts[0]) : assessmentAvailability(exam, attempts.length, exam._count.questions)}</TableCell><TableCell><OpenButton href={`/parent/students/${relation.student.id}/classes/${exam.classSectionId}?tab=assessments&view=quizzes`} /></TableCell></TableRow>
-        }))} />
-      </section>
-      <BentoGrid storageKey={`${user.id}:parent`} widgets={[
+          return <TableRow key={exam.id}><TableCell className="font-medium">{exam.title}</TableCell><TableCell>{exam.classSection.name}</TableCell><TableCell>{formatDateTimeInTimeZone(exam.opensAt, zone)}</TableCell><TableCell>{formatDateTimeInTimeZone(exam.closesAt, zone)}</TableCell><TableCell>{attempts[0] ? getQuizAttemptStatus(attempts[0]) : assessmentAvailability(exam, attempts.length, exam._count.questions)}</TableCell><TableCell><OpenButton href={`/parent/students/${snapshot.id}/classes/${exam.classSectionId}?tab=assessments&view=quizzes`} /></TableCell></TableRow>
+        })} />
+      </section>}
+      <BentoGrid title="Family tools · all students" storageKey={`${user.id}:parent`} widgets={[
         { id: "students", title: "Students", kind: "metric", w: 6, h: 4, accent: "blue", content: (<MetricCard
           description="Linked to your account"
           href="/parent/students"

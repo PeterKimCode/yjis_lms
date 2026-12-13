@@ -17,43 +17,62 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const notices = await prisma.loginNotice.findMany({ where: { isPublished: true, organization: { isActive: true, showOnLogin: true }, ...(selected ? { organizationId: selected.id } : {}), AND: [{ OR: [{ startsAt: null }, { startsAt: { lte: now } }] }, { OR: [{ endsAt: null }, { endsAt: { gt: now } }] }] }, select: { id: true, title: true, body: true, createdAt: true, organization: { select: { name: true, timezone: true } } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] })
   function filterUrl(slug?: string) { const q = new URLSearchParams(); if (slug) q.set("organization", slug); if (params.error) q.set("error", params.error); if (params.expired) q.set("expired", params.expired); return `/login${q.size ? `?${q}` : ""}` }
   const openNotice = notices.find(n => n.id === params.notice)
-  const tabClass = (active: boolean) => `flex h-full min-h-20 min-w-0 items-center gap-3 rounded-t-md border-b-2 px-3 py-3 text-left text-sm font-medium leading-5 transition-colors ${active ? "border-[#8D472F] bg-white text-[#8D472F]" : "border-slate-200/70 text-slate-700 hover:border-slate-400 hover:bg-white/70"}`
-  return <main className="relative flex-1 overflow-x-hidden bg-white px-4 py-8 sm:px-6 lg:py-14">
-    <div className="relative mx-auto grid w-full max-w-7xl items-start gap-8 lg:grid-cols-[minmax(20rem,0.8fr)_minmax(0,1.4fr)] lg:gap-12">
-      <section aria-labelledby="login-title" className="min-w-0 space-y-6 rounded-3xl border border-slate-200 bg-white p-6 shadow-xl shadow-blue-900/5 sm:p-8 lg:sticky lg:top-8">
-        <div className="space-y-3"><Image src="/icon.svg" alt="" width={48} height={48} /><h1 id="login-title" className="text-2xl font-semibold">Log in to your LMS</h1></div>
-        <LoginForm callbackUrl="/login/redirect" hasError={params.error === "CredentialsSignin"} initialMessage={params.expired === "1" ? "Session expired. Please log in again." : undefined} />
-      </section>
-      <section className="min-w-0 space-y-7">
-        <h2 className="text-3xl font-semibold leading-tight text-slate-950 sm:text-4xl">Learning Management System</h2>
-        <section aria-labelledby="school-selector" className="min-w-0 space-y-4">
-          <h2 id="school-selector" className="text-lg font-semibold">Our schools</h2>
-          <nav aria-label="School notices by organization" className="grid auto-rows-fr grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2">
-            <Link href={filterUrl()} aria-current={!selected ? "page" : undefined} className={tabClass(!selected)}>
-              <span className="size-10 shrink-0" aria-hidden="true" /><span className="min-w-0">All schools</span>
-            </Link>
-            {organizations.map(o => <Link key={o.id} href={filterUrl(o.slug)} aria-current={selected?.id === o.id ? "page" : undefined} className={tabClass(selected?.id === o.id)}>
-              <span className="grid size-10 shrink-0 place-items-center"><Image src={o.logoFileAssetId ? `/api/public/organizations/${o.id}/logo` : "/icon.svg"} alt="" width={32} height={32} unoptimized className="size-8 object-contain" /></span><span className="min-w-0 break-words [overflow-wrap:anywhere]">{o.name}</span>
-            </Link>)}
-          </nav>
-          <section aria-labelledby="login-notices" className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-            <h2 id="login-notices" className="border-b border-slate-200 px-5 py-4 text-lg font-semibold">{selected ? `${selected.name} · Notices` : "School notices"}</h2>
-            {openNotice ? <article className="space-y-4 p-5">
-              <Link href={filterUrl(selected?.slug)} className="inline-flex rounded-md border border-slate-300 px-3 py-2 text-sm font-medium">Back to notices</Link>
-              <h3 className="text-xl font-semibold">{openNotice.title}</h3>
-              <p className="text-xs text-slate-600">{openNotice.organization.name} · {formatDateTimeInTimeZone(openNotice.createdAt, openNotice.organization.timezone)}</p>
-              <p className="whitespace-pre-wrap break-words text-base leading-relaxed">{openNotice.body}</p>
-            </article> : <div className="divide-y divide-slate-200">
-              {notices.map(n => <Link key={n.id} href={`${filterUrl(selected?.slug)}${filterUrl(selected?.slug).includes("?") ? "&" : "?"}notice=${encodeURIComponent(n.id)}`} className="block space-y-1 px-5 py-4 hover:bg-slate-50">
-                <h3 className="break-words text-base font-medium">{n.title}</h3>
-                <p className="text-xs text-slate-600">{n.organization.name} · {formatDateTimeInTimeZone(n.createdAt, n.organization.timezone)}</p>
-              </Link>)}
-              {!notices.length ? <p className="p-5 text-sm text-slate-600">No public notices at the moment.</p> : null}
-            </div>}
-          </section>
-        </section>
-      </section>
+  const currentUrl = filterUrl(selected?.slug)
+  const tabClass = (active: boolean) => `flex h-full min-h-14 min-w-0 items-center gap-3 rounded-[7px] border px-3 py-2 text-[15px] font-medium leading-snug ${active ? "border-primary bg-sidebar font-semibold shadow-[inset_0_-2px_var(--primary)]" : "border-[#bbc4c8] hover:bg-slate-50"}`
+  const logo = (school?: typeof selected) => school?.logoFileAssetId
+    ? `/api/public/organizations/${school.id}/logo` : "/icon.svg"
 
-    </div>
-  </main>
+  return (
+    <main className="flex-1 bg-white px-4 py-6 sm:px-6 md:py-16">
+      <div className="mx-auto grid max-w-[1100px] items-start gap-7 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] lg:gap-12">
+        <section aria-labelledby="login-title" className="min-w-0 space-y-5 rounded-lg border bg-white p-5 shadow-[0_6px_20px_#1b2f3f0a] sm:p-6 md:col-start-2 md:row-start-1">
+          <div className="flex items-center gap-3 [overflow-wrap:anywhere]">
+            <Image src={logo(selected)} alt="" width={44} height={44} unoptimized className="size-11 shrink-0 object-contain" />
+            <div className="min-w-0">
+              {selected && <p className="text-lg font-semibold">{selected.name}</p>}
+              <p className={selected ? "text-sm text-muted-foreground" : "text-lg font-semibold"}>Learning Management System</p>
+            </div>
+          </div>
+          <h1 id="login-title" className="text-[25px] font-semibold leading-tight lg:text-[30px]">Log in</h1>
+          <LoginForm callbackUrl="/login/redirect" hasError={params.error === "CredentialsSignin"} initialMessage={params.expired === "1" ? "Session expired. Please log in again." : undefined} />
+        </section>
+
+        <section aria-labelledby="login-notices" className="min-w-0 [overflow-wrap:anywhere] md:col-start-1 md:row-start-1">
+          <h2 id="login-notices" className="mb-3 text-[21px] font-semibold">School notices</h2>
+          <nav aria-label="School notices by organization" className="grid grid-cols-1 gap-3 border-b pb-5 lg:grid-cols-2">
+            <Link href={filterUrl()} aria-current={!selected ? "page" : undefined} className={tabClass(!selected)}>
+              All schools
+            </Link>
+            {organizations.map(o =>
+              <Link key={o.id} href={filterUrl(o.slug)} aria-current={selected?.id === o.id ? "page" : undefined} className={tabClass(selected?.id === o.id)}>
+                <Image src={logo(o)} alt="" width={32} height={32} unoptimized className="size-8 shrink-0 object-contain" />
+                <span className="min-w-0">{o.name}</span>
+              </Link>
+            )}
+          </nav>
+          {openNotice ? (
+            <article className="space-y-3 py-4">
+              <Link href={currentUrl} className="inline-flex min-h-11 items-center rounded-md border px-3 font-medium hover:bg-slate-50">Back to notices</Link>
+              <h3 className="text-xl font-semibold">{openNotice.title}</h3>
+              <p className="text-sm text-muted-foreground">{openNotice.organization.name} · {formatDateTimeInTimeZone(openNotice.createdAt, openNotice.organization.timezone)}</p>
+              <p className="whitespace-pre-wrap text-base leading-relaxed">{openNotice.body}</p>
+            </article>
+          ) : (
+            <div className="divide-y border-b">
+              {notices.map(n =>
+                <Link key={n.id} href={`${currentUrl}${currentUrl.includes("?") ? "&" : "?"}notice=${encodeURIComponent(n.id)}`} className="flex items-center justify-between gap-4 py-4 hover:bg-slate-50">
+                  <div className="min-w-0 space-y-1">
+                    <h3 className="text-base font-semibold">{n.title}</h3>
+                    <p className="text-sm text-muted-foreground">{n.organization.name} · {formatDateTimeInTimeZone(n.createdAt, n.organization.timezone)}</p>
+                  </div>
+                  <span className="inline-flex min-h-11 shrink-0 items-center rounded-[7px] border border-[#bbc4c8] px-3 font-medium">Read</span>
+                </Link>
+              )}
+              {!notices.length && <p className="py-5 text-muted-foreground">No public notices at the moment.</p>}
+            </div>
+          )}
+        </section>
+      </div>
+    </main>
+  )
 }

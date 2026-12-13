@@ -30,14 +30,17 @@ export async function canTeacherMessageStudent(
 export async function canParentMessageTeacher(
   parentUserId: string,
   teacherUserId: string,
-  classSectionId?: string | null
+  classSectionId?: string | null,
+  studentId?: string
 ) {
   const relation = await getPrismaClient().parentStudentRelation.findFirst({
     where: {
       parentId: parentUserId,
+      ...(studentId ? { studentId } : {}),
       student: {
         enrollments: {
           some: {
+            ...(studentId ? { status: "ENROLLED" } : {}),
             ...(classSectionId ? { classSectionId } : {}),
             classSection: {
               instructors: {
@@ -54,6 +57,7 @@ export async function canParentMessageTeacher(
           name: true,
           enrollments: {
             where: {
+              ...(studentId ? { status: "ENROLLED" } : {}),
               ...(classSectionId ? { classSectionId } : {}),
               classSection: {
                 instructors: {

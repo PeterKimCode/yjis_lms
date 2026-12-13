@@ -186,14 +186,13 @@ export function GradebookPanel({
         </div>
       </details>
 
-      <details className="rounded-md border bg-white p-3">
-        <summary className="cursor-pointer text-sm font-medium">
-          Final grade calculation
+      <section className="min-w-0 space-y-3 border-t pt-5">
+        <h3 className="lms-help-heading text-xl font-semibold">
+          Review final grades
         <HelpTooltip>Lessons use published lesson completion. Attendance follows school policy.
             Missing due assignments count as zero. Quizzes and exams use the best graded attempt.
-            Unsubmitted assessments count as zero after closing.</HelpTooltip></summary>
-        <div className="space-y-4 pt-3">
-          <FinalGradeActions classSectionId={classSectionId} grades={value.finalGrades} />
+            Unsubmitted assessments count as zero after closing.</HelpTooltip></h3>
+        <div className="space-y-4">
           <SimpleTable
             empty="No enrolled students."
             headers={[
@@ -243,14 +242,15 @@ export function GradebookPanel({
                   <TableCell>{breakdown.totalScore}</TableCell>
                   <TableCell>{finalGrade?.letterGrade ?? "-"}</TableCell>
                   <TableCell>
-                    <StatusBadge value={finalGrade?.status ?? "DRAFT"} />
+                    {finalGrade ? <StatusBadge value={finalGrade.status} /> : "Not calculated"}
                   </TableCell>
                 </TableRow>
               )
             })}
           />
+          <FinalGradeActions classSectionId={classSectionId} grades={value.finalGrades} />
         </div>
-      </details>
+      </section>
 
       <details className="rounded-md border bg-white p-3">
         <summary className="cursor-pointer text-sm font-medium">
@@ -362,7 +362,7 @@ export function GradebookPanel({
                   <TableCell>{grade.letterGrade ?? "-"}</TableCell>
                   <TableCell>{grade.gradePoint ?? "-"}</TableCell>
                   <TableCell>{grade.creditsEarned ?? "0"}</TableCell>
-                  <TableCell>{grade.status}</TableCell>
+                  <TableCell><StatusBadge value={grade.status} /></TableCell>
                 </TableRow>
               )
             })}
@@ -880,31 +880,41 @@ function FinalGradeActions({ classSectionId, grades }: { classSectionId: string;
   const drafts = grades.filter(({ status }) => status === "DRAFT")
   const published = grades.filter(({ status }) => status === "PUBLISHED")
   return (
-    <div className="flex flex-wrap gap-2">
-      <GradeActionForm
-        action={calculateFinalGrades}
-        buttonLabel="Calculate final grades"
-        classSectionId={classSectionId}
-      />
-      <GradeActionForm
-        action={publishFinalGrades}
-        buttonLabel={`Publish grades (${drafts.length})`}
-        classSectionId={classSectionId}
-        review={{
-          grades: drafts,
-          message: `Publish ${drafts.length} draft ${drafts.length === 1 ? "grade" : "grades"}? Students and linked parents will see the grades. Recalculation will no longer change them.`,
-        }}
-      />
-      <GradeActionForm
-        action={finalizeFinalGrades}
-        buttonLabel={`Finalize grades (${published.length})`}
-        classSectionId={classSectionId}
-        review={{
-          grades: published,
-          message: `Finalize ${published.length} published ${published.length === 1 ? "grade" : "grades"}? This cannot be undone here. Drafts will remain unpublished.`,
-        }}
-      />
-    </div>
+    <section className="space-y-3">
+      <h4 className="font-semibold">Grade publication</h4>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm tabular-nums">
+        <span>Drafts {drafts.length}</span>
+        <span>Published {published.length}</span>
+        <span>Finalized {grades.filter(({ status }) => status === "FINALIZED").length}</span>
+      </div>
+      <p className="text-sm text-muted-foreground">Calculate drafts first. Publishing shares draft grades with students and linked parents. Recalculation leaves published grades unchanged.</p>
+      <div className="flex flex-wrap items-start gap-3">
+        <GradeActionForm
+          action={calculateFinalGrades}
+          buttonLabel="Calculate final grades"
+          classSectionId={classSectionId}
+        />
+        <GradeActionForm
+          action={publishFinalGrades}
+          primary
+          buttonLabel={`Publish grades (${drafts.length})`}
+          classSectionId={classSectionId}
+          review={{
+            grades: drafts,
+            message: `Publish ${drafts.length} draft ${drafts.length === 1 ? "grade" : "grades"}? Students and linked parents will see the grades. Recalculation will no longer change them.`,
+          }}
+        />
+        <GradeActionForm
+          action={finalizeFinalGrades}
+          buttonLabel={`Finalize grades (${published.length})`}
+          classSectionId={classSectionId}
+          review={{
+            grades: published,
+            message: `Finalize ${published.length} published ${published.length === 1 ? "grade" : "grades"}? This cannot be undone here. Drafts will remain unpublished.`,
+          }}
+        />
+      </div>
+    </section>
   )
 }
 
@@ -923,6 +933,7 @@ function GradeActionForm({
   buttonLabel,
   classSectionId,
   review,
+  primary = false,
 }: {
   action: (
     previousState: { ok: boolean; message: string },
@@ -931,6 +942,7 @@ function GradeActionForm({
   buttonLabel: string
   classSectionId: string
   review?: { grades: FinalGradeValue[]; message: string }
+  primary?: boolean
 }) {
   const reviewKey = review ? gradeReviewKey(review.grades) : undefined
   const { state, onSubmit, pending } = useActionForm(
@@ -947,6 +959,8 @@ function GradeActionForm({
           <input name="gradeReview" type="hidden" value={reviewKey} />
           <ConfirmSubmitButton
             key={reviewKey}
+            className={primary ? "min-h-11 border-[#d6a464] bg-[#e9b97a] text-[#2f3a3f] hover:bg-[#dda968]" : "min-h-11"}
+            size="default"
             variant="outline"
             disabled={pending || review.grades.length === 0}
             confirmMessage={review.message}
@@ -955,7 +969,7 @@ function GradeActionForm({
           </ConfirmSubmitButton>
         </>
       ) : (
-        <Button size="sm" type="submit" variant="outline" disabled={pending}>
+        <Button size="lg" type="submit" variant="outline" disabled={pending}>
           {pending ? "Working..." : buttonLabel}
         </Button>
       )}

@@ -9,7 +9,6 @@ import { resolvePolicies } from "@/modules/policies/resolve"
 import { requireAnyRole } from "@/modules/auth/permissions"
 import {
   DashboardPage,
-  MetricCard,
   SimpleTable,
   TableCell,
   TableRow,
@@ -19,8 +18,9 @@ import {
   getParentStudentDetail,
 } from "@/modules/dashboards/data"
 import { StudentDocuments } from "@/modules/documents/student-documents"
-import { effectiveSchoolSchedule, studentCampus } from "@/modules/attendance/school-data"
-import { minuteLabel, schoolPhase, schoolTime } from "@/modules/attendance/school-rules"
+import { getPrismaClient } from "@/lib/prisma"
+import { AssignmentStatus, ChildTabs, FamilyOverview, getFamilySnapshot } from "../../family-overview"
+import { minuteLabel, schoolTime } from "@/modules/attendance/school-rules"
 import { AttendanceBadge } from "@/modules/attendance/status-display"
 import {
   getAttendanceSummary,
@@ -32,15 +32,23 @@ import {
 } from "@/modules/quizzes/status"
 
 export default async function ParentStudentDetailPage({
-  params,
+  params, searchParams,
 }: {
+  searchParams: Promise<{ classId?: string }>
   params: Promise<{ studentId: string }>
 }) {
   const parent = await requireAnyRole([UserRole.PARENT])
   const { studentId } = await params
-  const student = await getParentStudentDetail(parent.id, studentId)
-
-  if (!student) {
+  const [student, snapshot, tabs, query] = await Promise.all([
+    getParentStudentDetail(parent.id, studentId),
+    getFamilySnapshot(parent.id, studentId),
+    getPrismaClient().parentStudentRelation.findMany({
+      where: { parentId: parent.id }, select: { student: { select: { id: true, name: true } } },
+      orderBy: { createdAt: "asc" },
+    }),
+    searchParams,
+  ])
+  if (!student || !snapshot) {
     notFound()
   }
   const attendancePolicy = await getAttendancePolicyForOrganization(student.organizationId)
@@ -57,43 +65,20 @@ export default async function ParentStudentDetailPage({
   return (
     <DashboardPage
       title={student.name}
+      actions={<Link className="inline-flex min-h-11 items-center font-semibold text-primary underline underline-offset-4" href={`/parent?student=${studentId}`}>Family overview</Link>}
       description={`${student.studentProfile?.currentGradeLevel?.name ?? "No grade"} · ${
         student.studentProfile?.campus?.name ?? "Organization-wide"
       }`}
     >
-      <SchoolAttendance student={student} />
-      <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        <MetricCard label="Classes" value={student.enrollments.length} />
-        <MetricCard
-          label="Class attendance rate"
-          value={attendanceSummary.totalSessions ? `${attendanceSummary.attendanceRate.toFixed(1)}%` : "No records"}
-        />
-        <MetricCard
-          label="Class present"
-          value={attendanceSummary.presentCount}
-        />
-        <MetricCard
-          label="Class late"
-          value={attendanceSummary.lateCount}
-        />
-        <MetricCard
-          label="Class absent"
-          value={attendanceSummary.absentCount}
-        />
-        <MetricCard
-          label="Final grades"
-          value={student.enrollments.reduce(
-            (total, item) => total + item.classSection.finalGrades.length,
-            0
-          )}
-        />
-      </div>
-
-      <div className="space-y-3 rounded-lg border bg-white p-4">
-        <h2 className="text-sm font-semibold lms-help-heading">Documents<HelpTooltip>Download documents approved by the school for this linked student.</HelpTooltip></h2>
+      <ChildTabs students={tabs.map(item => item.student)} studentId={student.id} detail />
+      <FamilyOverview student={snapshot} preferredClass={query.classId} detail />
+      <div className="scroll-mt-24 space-y-3 rounded-lg border bg-white p-4" id="documents">
+        <h2 className="text-lg font-semibold lms-help-heading">Documents<HelpTooltip>Download documents approved by the school for this linked student.</HelpTooltip></h2>
         <StudentDocuments studentId={student.id} canRequest={false} />
       </div>
 
+      <h2 className="text-xl font-semibold">Classes &amp; grades</h2>
+      <p>{student.enrollments.length} classes · {student.enrollments.reduce((total, item) => total + item.classSection.finalGrades.length, 0)} final grades</p>
       <SimpleTable
         empty="No enrolled classes yet."
         headers={[
@@ -113,6 +98,14 @@ export default async function ParentStudentDetailPage({
         ))}
       />
 
+      <SchoolAttendance student={student} />
+      <h2 className="text-xl font-semibold">Class attendance · last 10 records</h2>
+      <div className="flex flex-wrap gap-x-6 gap-y-2">
+        <span>Attendance rate <strong>{attendanceSummary.totalSessions ? attendanceSummary.attendanceRate.toFixed(1) + "%" : "No records"}</strong></span>
+        <span>Present <strong>{attendanceSummary.presentCount}</strong></span>
+        <span>Late <strong>{attendanceSummary.lateCount}</strong></span>
+        <span>Absent <strong>{attendanceSummary.absentCount}</strong></span>
+      </div>
       <SimpleTable
         empty="No class attendance records yet."
         headers={["Class", "Term", "Campus", "Status", "Date"]}
@@ -136,6 +129,7 @@ export default async function ParentStudentDetailPage({
         ))}
       />
 
+      <h2 id="assignments" className="scroll-mt-24 text-xl font-semibold">All assignments</h2>
       <SimpleTable
         empty="No assignments yet."
         headers={[
@@ -159,11 +153,11 @@ export default async function ParentStudentDetailPage({
                 <TableCell>{assignment.title}</TableCell>
                 <TableCell>{formatDateTimeInTimeZone(assignment.dueAt, enrollment.classSection.organization.timezone)}</TableCell>
                 <TableCell>
-                  {getSubmissionStatus({
+                  <AssignmentStatus value={getSubmissionStatus({
                     dueAt: assignment.dueAt,
                     score: submission?.score,
                     submittedAt: submission?.submittedAt,
-                  })}
+                  })} />
                 </TableCell>
                 <TableCell>{formatDateTimeInTimeZone(submission?.submittedAt ?? null, enrollment.classSection.organization.timezone)}</TableCell>
                 <TableCell>
@@ -193,6 +187,7 @@ export default async function ParentStudentDetailPage({
         )}
       />
 
+      <h2 className="text-xl font-semibold">Exams / Quiz</h2>
       <SimpleTable
         empty="No published exams or quizzes yet."
         headers={["Class", "Exams / Quiz", "Starts", "Ends", "Status", "Score"]}
@@ -238,45 +233,25 @@ export default async function ParentStudentDetailPage({
 }
 
 function SchoolAttendance({ student }: { student: NonNullable<Awaited<ReturnType<typeof getParentStudentDetail>>> }) {
-  const { organizationId, organization } = student
-  const { timezone, schoolAttendanceRecords } = organization
+  const { timezone, schoolAttendanceRecords } = student.organization
   const time = schoolTime(new Date(), timezone)
-  const campusId = studentCampus(student, organizationId)
-  const schedule = effectiveSchoolSchedule(organization.schoolAttendanceSchedules, { organizationId, campusId })
-  const phase = organization.isActive ? schoolPhase(schedule, time) : "closed-day"
-  const today = schoolAttendanceRecords.find((record) => record.schoolDate === time.date)
-  const recent = schoolAttendanceRecords.filter((record) => record.schoolDate < time.date).slice(0, 10)
-  const todayStatus = phase === "setup" ? "School attendance has not been set up yet." :
-    phase === "closed-day" ? "No school check-in scheduled today." :
-    phase === "before" ? "School check-in has not opened yet." : null
+  const recent = schoolAttendanceRecords.filter((record) => record.schoolDate <= time.date).slice(0, 11)
   const checkInTime = (value: Date) => minuteLabel(schoolTime(value, timezone).minute)
 
   return (
-    <section id="school-attendance" aria-labelledby="school-attendance-heading" className="scroll-mt-24 space-y-4 rounded-lg border bg-white p-4">
-      <div className="space-y-2">
-        <h2 id="school-attendance-heading" className="text-lg font-semibold">School attendance</h2>
-        <p className="text-sm text-muted-foreground">Today · {time.date}</p>
-        <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
-          {today || !todayStatus ? <AttendanceBadge status={today?.status ?? "PENDING"} school /> : todayStatus}
-          {today?.checkedInAt ? checkInTime(today.checkedInAt) : null}
-        </div>
-      </div>
-      {recent.length ? (
-        <div className="space-y-2">
-          <h3 className="text-sm font-semibold">Recent school attendance</h3>
-          <SimpleTable
-            empty="No earlier school attendance records."
-            headers={["School date", "Status", "Check-in time"]}
-            rows={recent.map((record) => (
-              <TableRow key={record.id}>
-                <TableCell>{record.schoolDate}</TableCell>
-                <TableCell><AttendanceBadge status={record.status} school /></TableCell>
-                <TableCell>{record.checkedInAt ? checkInTime(record.checkedInAt) : "-"}</TableCell>
-              </TableRow>
-            ))}
-          />
-        </div>
-      ) : null}
+    <section id="attendance-history" className="scroll-mt-24 space-y-3">
+      <h2 className="text-xl font-semibold">Recent school attendance</h2>
+      <SimpleTable
+        empty="No school attendance records yet."
+        headers={["School date", "Status", "Check-in time"]}
+        rows={recent.map((record) => (
+          <TableRow key={record.id}>
+            <TableCell>{record.schoolDate}</TableCell>
+            <TableCell><AttendanceBadge status={record.status} school /></TableCell>
+            <TableCell>{record.checkedInAt ? checkInTime(record.checkedInAt) : "-"}</TableCell>
+          </TableRow>
+        ))}
+      />
     </section>
   )
 }

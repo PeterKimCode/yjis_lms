@@ -27,6 +27,7 @@ const requiredString = z.string().trim().min(1)
 
 const startConversationSchema = z.object({
   mode: z.enum(["DIRECT", "CLASS_SECTION", "PARENT_TEACHER"]),
+  studentId: requiredString.optional(),
   recipientUserId: optionalString,
   classSectionId: optionalString,
   body: requiredString.max(MESSAGE_BODY_MAX_LENGTH),
@@ -61,6 +62,7 @@ export async function startConversation(
             currentUser: user,
             mode: data.mode,
             recipientUserId: data.recipientUserId,
+            studentId: data.studentId,
           })
 
     revalidatePath("/messages")
@@ -199,12 +201,14 @@ async function createOrOpenDirectConversation({
   currentUser,
   mode,
   recipientUserId,
+  studentId,
 }: {
   body: string
   classSectionId: string | null
   currentUser: Awaited<ReturnType<typeof requireAuth>>
   mode: "DIRECT" | "PARENT_TEACHER"
   recipientUserId: string | null
+  studentId?: string
 }) {
   if (!recipientUserId) throw new Error("Choose a recipient.")
 
@@ -220,10 +224,13 @@ async function createOrOpenDirectConversation({
   let allowed = false
 
   if (mode === "PARENT_TEACHER") {
+    if (studentId && (!roles.has(UserRole.PARENT) || !classSectionId || !recipient.isActive)) {
+      throw new Error("Choose a current teacher for this student.")
+    }
     const parentId = roles.has(UserRole.PARENT) ? currentUser.id : recipient.id
     const teacherId = roles.has(UserRole.PARENT) ? recipient.id : currentUser.id
     allowed = Boolean(
-      await canParentMessageTeacher(parentId, teacherId, classSectionId)
+      await canParentMessageTeacher(parentId, teacherId, classSectionId, studentId)
     )
   } else if (roles.has(UserRole.STUDENT)) {
     if (recipientRoles.has(UserRole.STUDENT)) {

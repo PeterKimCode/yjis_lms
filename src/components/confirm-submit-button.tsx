@@ -58,7 +58,7 @@ export function ConfirmSubmitButton({
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-md border-slate-200 bg-white p-0 shadow-2xl">
-          <DialogHeader className="border-b bg-slate-50 px-5 py-4">
+          <DialogHeader className="border-b bg-slate-50 py-4 pr-14 pl-5">
             <DialogTitle>Confirm action</DialogTitle>
             <DialogDescription>
               Please review this action before continuing.

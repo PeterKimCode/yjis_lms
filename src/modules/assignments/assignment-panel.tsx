@@ -31,10 +31,7 @@ import type { AssignmentPolicyValue } from "@/modules/policies/types"
 import { getSubmissionStatus, submissionBlockReason } from "@/modules/assignments/status"
 import {
   EmptyState,
-  SimpleTable,
   StatusBadge,
-  TableCell,
-  TableRow,
 } from "@/modules/dashboards/components"
 
 export type AssignmentPanelValue = {
@@ -115,40 +112,34 @@ export function AssignmentPanel({
           policy={policy}
         />
       ) : (
-        <SimpleTable
-          empty="No assignments yet."
-          headers={["Title", "Due", "Max score", "Status", "Score", "Open"]}
-          rows={assignments.map((assignment) => {
+        <div className="min-w-0 divide-y">
+          {!assignments.length && <EmptyState>No assignments yet.</EmptyState>}
+          {assignments.map((assignment) => {
             const ownSubmission = assignment.submissions.find(
               (submission) => submission.studentId === userId
             )
             const draftKey = JSON.stringify([userId, classSectionId, assignment.id, ownSubmission?.submittedAt])
+            const status = getSubmissionStatus({
+              dueAt: assignment.dueAt,
+              score: ownSubmission?.score,
+              submittedAt: ownSubmission?.submittedAt,
+            })
 
             return (
-              <TableRow key={assignment.id}>
-                <TableCell className="font-medium">{assignment.title}</TableCell>
-                <TableCell>{formatDateTime(assignment.dueAt, assignment.timeZone)}</TableCell>
-                <TableCell>{assignment.pointsPossible ?? "-"}</TableCell>
-                <TableCell>
-                  <StatusBadge
-                    label={getSubmissionStatus({
-                      dueAt: assignment.dueAt,
-                      score: ownSubmission?.score,
-                      submittedAt: ownSubmission?.submittedAt,
-                    })}
-                    value={getSubmissionStatus({
-                      dueAt: assignment.dueAt,
-                      score: ownSubmission?.score,
-                      submittedAt: ownSubmission?.submittedAt,
-                    }).toUpperCase().replaceAll(" ", "_")}
-                  />
-                </TableCell>
-                <TableCell>
-                  {ownSubmission?.score
-                    ? `${ownSubmission.score}/${assignment.pointsPossible ?? "-"}`
-                    : "-"}
-                </TableCell>
-                <TableCell>
+              <article className="grid min-w-0 items-center gap-3 py-4 wrap-anywhere lg:grid-cols-[minmax(0,1fr)_minmax(8rem,auto)_9rem]" key={assignment.id}>
+                <div className="min-w-0 space-y-1">
+                  <h3 className="text-lg font-semibold">{assignment.title}</h3>
+                  <p className="text-sm text-muted-foreground">
+                    {assignment.dueAt ? `Due ${formatDateTime(assignment.dueAt, assignment.timeZone)}` : "No deadline"}
+                    {ownSubmission?.score != null
+                      ? ` · Score ${ownSubmission.score} / ${assignment.pointsPossible ?? "-"}`
+                      : assignment.pointsPossible && ` · ${assignment.pointsPossible} points`}
+                  </p>
+                </div>
+                <div>
+                  <StatusBadge label={status} value={status.toUpperCase().replaceAll(" ", "_")} />
+                </div>
+                <div className="[&_button]:min-h-11 [&_button]:w-full">
                   <FormDialog
                     title={assignment.title}
                     initialOpen={query.get("assignmentId") === assignment.id && !closedTaskDialogs.includes(assignment.id)}
@@ -157,71 +148,73 @@ export function AssignmentPanel({
                     trigger={ownSubmission ? "View / update" : "Open"}
                     variant="outline"
                   >
-                    <div className="space-y-4">
-                      <div className="grid gap-3 rounded-lg border bg-white p-3 text-sm sm:grid-cols-3">
-                        <SubmissionMeta
-                          label="Due"
-                          value={formatDateTime(assignment.dueAt, assignment.timeZone)}
-                        />
-                        <SubmissionMeta
-                          label="Max score"
-                          value={assignment.pointsPossible ?? "-"}
-                        />
-                        <SubmissionMeta
-                          label="Status"
-                          value={getSubmissionStatus({
-                            dueAt: assignment.dueAt,
-                            score: ownSubmission?.score,
-                            submittedAt: ownSubmission?.submittedAt,
-                          })}
-                        />
-                      </div>
-                      {assignment.description ? (
-                        <div className="rounded-lg border bg-white p-3">
-                          <div className="text-xs font-medium uppercase text-muted-foreground">
-                            Instructions
-                          </div>
-                          <p className="mt-2 whitespace-pre-wrap text-sm">
-                            {assignment.description}
-                          </p>
+                    <div className="grid min-w-0 items-start gap-6 wrap-anywhere md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+                      <section className="min-w-0 space-y-5">
+                        <div className="flex flex-wrap gap-x-5 gap-y-2 border-b pb-4">
+                          <SubmissionMeta
+                            label="Due"
+                            value={assignment.dueAt ? formatDateTime(assignment.dueAt, assignment.timeZone) : "No deadline"}
+                          />
+                          <SubmissionMeta
+                            label="Max score"
+                            value={assignment.pointsPossible ?? "-"}
+                          />
+                          <SubmissionMeta
+                            label="Status"
+                            value={getSubmissionStatus({
+                              dueAt: assignment.dueAt,
+                              score: ownSubmission?.score,
+                              submittedAt: ownSubmission?.submittedAt,
+                            })}
+                          />
                         </div>
-                      ) : null}
-                      {assignment.attachments.length ? (
-                        <div className="rounded-lg border bg-white p-3">
-                          <div className="text-xs font-medium uppercase text-muted-foreground">
-                            Assignment PDFs
+                        {assignment.description ? (
+                          <div>
+                            <h3 className="text-lg font-semibold">Instructions</h3>
+                            <p className="mt-2 whitespace-pre-wrap text-base leading-relaxed">
+                              {assignment.description}
+                            </p>
                           </div>
-                          <div className="mt-2">
+                        ) : null}
+                        {assignment.attachments.length ? (
+                          <div>
+                            <h3 className="mb-2 text-base font-semibold">Assignment PDFs</h3>
                             <AttachmentLinks attachments={assignment.attachments} />
                           </div>
-                        </div>
-                      ) : null}
-                      {ownSubmission?.feedback ? (
-                        <div className="rounded-md border p-3 text-sm">
-                          <div className="font-medium">Feedback</div>
-                          <p className="mt-1 text-muted-foreground">
-                            {ownSubmission.feedback}
-                          </p>
-                        </div>
-                      ) : null}
-                      {ownSubmission?.attachments.length ? (
-                        <AttachmentLinks attachments={ownSubmission.attachments} />
-                      ) : null}
-                      <SubmissionForm
-                        assignment={assignment}
-                        draft={drafts[draftKey]}
-                        updateDraft={(value) => updateDraft(draftKey, value)}
-                        now={now}
-                        submission={ownSubmission}
-                        policy={policy}
-                      />
+                        ) : null}
+                        {ownSubmission?.feedback ? (
+                          <div className="border-t pt-3 text-base">
+                            <h3 className="font-semibold">Feedback</h3>
+                            <p className="mt-1 whitespace-pre-wrap">
+                              {ownSubmission.feedback}
+                            </p>
+                          </div>
+                        ) : null}
+                      </section>
+                      <section className="min-w-0 space-y-4 border-t pt-5 md:border-t-0 md:border-l md:pt-0 md:pl-6">
+                        <h3 className="text-xl font-semibold">Your submission</h3>
+                        {ownSubmission?.attachments.length ? (
+                          <div className="space-y-2">
+                          <p className="font-medium">Submitted files</p>
+                          <AttachmentLinks attachments={ownSubmission.attachments} />
+                          </div>
+                        ) : null}
+                        <SubmissionForm
+                          assignment={assignment}
+                          draft={drafts[draftKey]}
+                          updateDraft={(value) => updateDraft(draftKey, value)}
+                          now={now}
+                          submission={ownSubmission}
+                          policy={policy}
+                        />
+                      </section>
                     </div>
                   </FormDialog>
-                </TableCell>
-              </TableRow>
+                </div>
+              </article>
             )
           })}
-        />
+        </div>
       )}
     </div>
   )
@@ -448,26 +441,41 @@ function SubmissionForm({
   }, [attachment, content, dirty, draft, needsFile, pending, updateDraft])
 
   return (
-    <form ref={form} method="post" onSubmit={onSubmit} onChange={clearFeedback} className="space-y-3">
+    <form ref={form} method="post" onSubmit={(event) => {
+      event.preventDefault()
+      if (pending || state.ok || needsFile || fileError || blocked) return
+      const confirmation = [
+        `${submission ? "Resubmit" : "Submit"} “${assignment.title}” for grading?`,
+        attachment && `File: ${attachment.name}`,
+        submission?.attachments.length && (attachment
+          ? "This file will replace your previously submitted files."
+          : "Your previously submitted files will be kept."),
+        submission && "Resubmitting clears the previous score and feedback.",
+        !policy.allowResubmissionBeforeDue && "You can submit only once.",
+      ].filter(Boolean).join("\n")
+      if (!window.confirm(confirmation)) return
+      void onSubmit(event)
+    }} onChange={clearFeedback} className="min-w-0 space-y-4 pb-[env(safe-area-inset-bottom)]">
       <input name="assignmentId" type="hidden" value={assignment.id} />
       {draft && dirty ? (
         <p role="status" className="text-sm">
           Response restored on this page. These changes have not been submitted.
         </p>
       ) : null}
-      <label className="grid gap-1 text-sm">
+      <label className="grid min-w-0 gap-2 text-base">
         <span className="font-medium">Text response (required, even with a file)</span>
         <Textarea
           name="content"
           required
           readOnly={pending}
-          rows={5}
+          rows={6}
+          className="min-h-36 scroll-my-24 text-base md:text-base"
           value={content}
           onChange={(event) => setContent(event.target.value)}
           disabled={Boolean(blocked)}
         />
       </label>
-      <label className="grid gap-1 text-sm">
+      <label className="grid min-w-0 gap-2 text-base">
         <span className="font-medium lms-help-heading">Attachment (optional, up to 20 MB)<HelpTooltip>Allowed: PDF, Office files, text, images, CSV, ZIP.
         Executable/script files are blocked.</HelpTooltip></span>
         <Input
@@ -479,6 +487,7 @@ function SubmissionForm({
             if (file) setNeedsFile(false)
           }}
           type="file"
+          className="min-h-11 min-w-0 scroll-my-24"
           required={needsFile}
           disabled={pending || Boolean(blocked)}
         />
@@ -502,7 +511,7 @@ function SubmissionForm({
         </p>
       ) : null}
       {submission?.submittedAt ? (
-        <p className="text-xs text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           Last submitted: {formatDateTime(submission.submittedAt, assignment.timeZone)}
         </p>
       ) : null}
@@ -514,8 +523,13 @@ function SubmissionForm({
           {blocked}
         </p>
       ) : null}
+      {!blocked && !state.ok && (!submission || dirty) ? (
+        <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-950">
+          <strong>{submission ? "Changes not submitted." : "Not submitted."}</strong> Your text stays on this page until you leave or refresh.
+        </p>
+      ) : null}
       <ActionFeedback state={state} />
-      <Button size="sm" type="submit" disabled={pending || state.ok || needsFile || Boolean(fileError || blocked)}>
+      <Button size="lg" className="w-full scroll-my-24" type="submit" disabled={pending || state.ok || needsFile || Boolean(fileError || blocked)}>
         {pending ? "Submitting..." : state.ok ? "Submitted" : submission ? "Resubmit assignment" : "Submit assignment"}
       </Button>
     </form>
@@ -538,14 +552,14 @@ function SubmissionReview({ assignment, latePenalty }: { assignment: AssignmentP
 
         return (
           <article
-            className="rounded-xl border bg-white p-4 shadow-sm"
+            className="min-w-0 border-b bg-white py-4 wrap-anywhere last:border-0"
             key={submission.id}
           >
-            <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
+            <div className="grid min-w-0 items-start gap-6 md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
               <div className="min-w-0 space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <h3 className="text-base font-semibold">
+                    <h3 className="text-lg font-semibold">
                       {submission.studentName}
                     </h3>
                     <p className="text-sm text-muted-foreground">
@@ -557,7 +571,7 @@ function SubmissionReview({ assignment, latePenalty }: { assignment: AssignmentP
                     value={status.toUpperCase().replaceAll(" ", "_")}
                   />
                 </div>
-                <div className="grid gap-3 text-sm md:grid-cols-3">
+                <div className="flex flex-wrap gap-x-5 gap-y-2 border-b pb-4">
                   <SubmissionMeta
                     label="Submitted"
                     value={formatDateTime(submission.submittedAt, assignment.timeZone)}
@@ -575,16 +589,16 @@ function SubmissionReview({ assignment, latePenalty }: { assignment: AssignmentP
                     value={formatDateTime(submission.gradedAt, assignment.timeZone)}
                   />
                 </div>
-                <div className="rounded-lg border bg-white p-3">
-                  <div className="text-xs font-medium uppercase text-muted-foreground">
+                <div>
+                  <div className="text-base font-semibold">
                     Response
                   </div>
-                  <p className="mt-2 whitespace-pre-wrap text-sm">
+                  <p className="mt-2 whitespace-pre-wrap text-base leading-relaxed">
                     {submission.content?.trim() || "No text response."}
                   </p>
                 </div>
-                <div className="rounded-lg border bg-white p-3">
-                  <div className="text-xs font-medium uppercase text-muted-foreground">
+                <div>
+                  <div className="text-base font-semibold">
                     Attachment
                   </div>
                   <div className="mt-2">
@@ -597,19 +611,9 @@ function SubmissionReview({ assignment, latePenalty }: { assignment: AssignmentP
                     )}
                   </div>
                 </div>
-                {submission.feedback ? (
-                  <div className="rounded-lg border bg-white p-3">
-                    <div className="text-xs font-medium uppercase text-muted-foreground">
-                      Current feedback
-                    </div>
-                    <p className="mt-2 whitespace-pre-wrap text-sm">
-                      {submission.feedback}
-                    </p>
-                  </div>
-                ) : null}
               </div>
-              <div className="rounded-lg border bg-white/80 p-3">
-                <div className="mb-3 text-sm font-semibold">
+              <div className="min-w-0 border-t pt-4 md:border-t-0 md:border-l md:pt-0 md:pl-6">
+                <div className="mb-3 text-lg font-semibold">
                   Grade submission
                 </div>
                 <GradeForm key={submission.submittedAt} assignment={assignment} submission={submission} latePenalty={latePenalty} />
@@ -624,8 +628,8 @@ function SubmissionReview({ assignment, latePenalty }: { assignment: AssignmentP
 
 function SubmissionMeta({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-lg border bg-white/70 p-3">
-      <div className="text-xs font-medium uppercase text-muted-foreground">
+    <div className="min-w-0">
+      <div className="text-sm text-muted-foreground">
         {label}
       </div>
       <div className="mt-1 font-medium">{value}</div>
@@ -645,12 +649,20 @@ function AttachmentLinks({
       {attachments.map((attachment) => (
         <div className="flex flex-wrap items-center gap-2" key={attachment.id}>
           <a
-            className="block max-w-[260px] truncate text-primary underline-offset-4 hover:underline"
+            className="flex min-h-11 min-w-0 flex-[1_1_10rem] items-center wrap-anywhere text-primary underline underline-offset-4"
+            download
+            aria-label={`Download ${attachment.name}`}
             href={`/api/files/${attachment.id}/download`}
             title={attachment.name}
           >
             {attachment.name}
           </a>
+          {attachment.name.toLowerCase().endsWith(".pdf") ? (
+            <Button asChild variant="outline" size="lg">
+              <a href={`/api/files/${attachment.id}/download?disposition=inline`} target="_blank" rel="noopener noreferrer"
+                aria-label={`View PDF: ${attachment.name}`}>View PDF</a>
+            </Button>
+          ) : null}
           {removable ? (
             <RemoveAssignmentAttachmentForm fileAssetId={attachment.id} />
           ) : null}
@@ -700,33 +712,42 @@ function GradeForm({
     <form key={submission.gradedAt} method="post" onSubmit={onSubmit} onChange={clearFeedback} className="min-w-0 space-y-2">
       <input name="submissionId" type="hidden" value={submission.id} />
       <input name="submittedAt" type="hidden" value={submission.submittedAt ?? ""} />
-      <Input
-        aria-label="Score"
-        max={assignment.pointsPossible ?? undefined}
-        min="0"
-        name="score"
-        placeholder="Score"
-        step="0.01"
-        type="number"
-        required
-        readOnly={pending}
-        defaultValue={submission.score ?? ""}
-      />
-      <Textarea
-        aria-label="Feedback"
-        readOnly={pending}
-        name="feedback"
-        placeholder="Feedback"
-        rows={2}
-        defaultValue={submission.feedback ?? ""}
-      />
+      <label className="grid gap-2 text-base font-medium">
+        Score{assignment.pointsPossible ? ` out of ${assignment.pointsPossible}` : ""}
+        <Input
+          aria-label="Score"
+          className="min-h-11 scroll-my-24 text-base md:text-base"
+          max={assignment.pointsPossible ?? undefined}
+          min="0"
+          name="score"
+          placeholder="Score"
+          step="0.01"
+          type="number"
+          required
+          readOnly={pending}
+          defaultValue={submission.score ?? ""}
+        />
+      </label>
+      <label className="grid gap-2 text-base font-medium">
+        Feedback
+        <Textarea
+          aria-label="Feedback"
+          className="min-h-28 scroll-my-24 text-base font-normal md:text-base"
+          readOnly={pending}
+          name="feedback"
+          placeholder="Feedback"
+          rows={4}
+          defaultValue={submission.feedback ?? ""}
+        />
+      </label>
       {late && latePenalty > 0 ? <label className="flex items-center gap-2 text-sm">
         <Switch name="applyLatePenalty" disabled={pending} defaultChecked={!submission.gradedAt} />
         Apply {latePenalty}% late penalty to the entered score
       </label> : null}
+      <p className="text-sm text-muted-foreground">This saves the assignment score. Review and publish final grades in Grades.</p>
       <ActionFeedback state={state} />
-      <Button size="sm" type="submit" variant="outline" disabled={pending}>
-        {pending ? "Saving..." : "Save grade"}
+      <Button size="lg" type="submit" className="w-full scroll-my-24" disabled={pending}>
+        {pending ? "Saving..." : "Save grade and feedback"}
       </Button>
     </form>
   )

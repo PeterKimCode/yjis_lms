@@ -4,7 +4,6 @@ import Link from "next/link"
 import type { ReactNode } from "react"
 
 import {
-  DashboardPage,
   MetricCard,
   OpenButton,
   SimpleTable,
@@ -16,30 +15,32 @@ import { getStudentClasses } from "@/modules/dashboards/data"
 import { StudentDocuments } from "@/modules/documents/student-documents"
 import { getUnreadMessageCountForCurrentUser } from "@/modules/messages/data"
 import { getUnreadNotificationCount } from "@/modules/notifications/service"
-import { requireAuth } from "@/modules/auth/permissions"
-import { getStudentTaskGroups } from "@/modules/dashboards/student-task-data"
+import { getPrismaClient } from "@/lib/prisma"
+import { formatDateTimeInTimeZone } from "@/lib/timezone"
+import { getStudentTasks } from "@/modules/dashboards/student-task-data"
+import { taskSections } from "@/modules/dashboards/student-tasks"
+import { ContinueLearning, StudyList } from "@/modules/dashboards/student-overview"
+import { StudentPanels } from "@/modules/dashboards/student-panels"
+import { studyProgress } from "@/modules/dashboards/study-progress"
+import { SchoolNotice } from "@/modules/dashboards/school-notice"
 import { StudentTaskPanel } from "@/modules/dashboards/student-task-panel"
 
 export const metadata = { title: "Student dashboard" }
 
 export default async function StudentPage() {
-  const authUser = await requireAuth()
-  const [{ enrollments, user }, unreadMessages, unreadNotifications] = await Promise.all([
-    getStudentClasses(),
+  const { enrollments, user } = await getStudentClasses()
+  const now = new Date()
+  const [tasks, unreadMessages, unreadNotifications, student] = await Promise.all([
+    getStudentTasks(user.id, now),
     getUnreadMessageCountForCurrentUser(),
-    getUnreadNotificationCount(authUser.id),
+    getUnreadNotificationCount(user.id),
+    getPrismaClient().user.findUnique({
+      where: { id: user.id }, select: { organization: { select: { timezone: true } } },
+    }),
   ])
-  const tasks = await getStudentTaskGroups(user.id)
-
-  return (
-    <DashboardPage
-      userName={authUser.name ?? "there"}
-      title="Student dashboard"
-      description="Your enrolled classes, coursework, and learning progress."
-      tone="student"
-    >
-      <StudentTaskPanel groups={tasks} />
-      <BentoGrid storageKey={`${authUser.id}:student`} widgets={[
+  const classes = enrollments.map(item => studyProgress(item, now))
+  const documents = <StudentDocuments studentId={user.id} canRequest />
+  const widgets = <BentoGrid storageKey={`${user.id}:student`} title="My widgets" widgets={[
         { id: "classes", title: "Classes", kind: "metric", w: 6, h: 4, accent: "blue", content: (<MetricCard
           description="Currently enrolled"
           href="/student/classes"
@@ -75,9 +76,24 @@ export default async function StudentPage() {
           )}
         />) },
         { id: "class-list", title: "Your classes", w: 8, h: 9, minW: 6, content: <StudentClassTable enrollments={enrollments} /> },
-        { id: "documents", title: "Documents", help: <HelpTooltip>Request official grade documents from your school and download approved PDFs.</HelpTooltip>, w: 4, h: 9, content: <StudentDocuments studentId={user.id} canRequest /> },
+        { id: "documents", title: "Documents", help: <HelpTooltip>Request official grade documents from your school and download approved PDFs.</HelpTooltip>, w: 4, h: 9, content: documents },
       ]} />
-    </DashboardPage>
+  return (
+    <main className="mx-auto flex w-full max-w-[1216px] min-w-0 flex-1 flex-col gap-6 px-4 py-6 sm:gap-7 sm:px-6 sm:py-8 lg:px-10">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-[25px] leading-tight font-semibold tracking-tight sm:text-3xl">Overview</h1>
+        <time className="text-sm text-muted-foreground sm:text-base" dateTime={now.toISOString()}>
+          {formatDateTimeInTimeZone(now, student?.organization?.timezone, { dateStyle: "full" })}
+        </time>
+      </div>
+      <div className="grid min-w-0 items-start gap-6 md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] md:gap-7">
+        <ContinueLearning classes={classes} />
+        <StudentTaskPanel groups={taskSections(tasks, now)} />
+      </div>
+      <SchoolNotice organizationId={user.organizationId} />
+      <StudentPanels key={user.id} studentId={user.id} overview={<StudyList classes={classes} />}
+        widgets={widgets} documents={documents} />
+    </main>
   )
 }
 

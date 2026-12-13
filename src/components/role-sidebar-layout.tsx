@@ -3,7 +3,6 @@ import type { ReactNode } from "react"
 import { RoleSidebarNav } from "@/components/role-sidebar-nav"
 import { getPrismaClient } from "@/lib/prisma"
 import { requireAuth } from "@/modules/auth/permissions"
-import { getOrganizationLogoUrl } from "@/modules/branding/organization-logo"
 import { getConversationSidebarLinksForUser } from "@/modules/messages/data"
 
 type SidebarLink = {
@@ -33,33 +32,27 @@ const toneClasses = {
 
 export async function RoleSidebarLayout({
   children,
-  description,
   links,
   title,
   tone,
 }: RoleSidebarLayoutProps) {
   const user = await requireAuth()
   const toneClass = toneClasses[tone]
-  const [classLinks, studentLinks, messageLinks, logoUrl] = await Promise.all([
+  const [classLinks, studentLinks, messageLinks] = await Promise.all([
     tone === "parent" ? [] : getRoleClassLinks(user.id, tone),
     tone === "parent" ? getParentSidebarLinks(user.id) : [],
     getConversationSidebarLinksForUser(user.id),
-    getOrganizationLogoUrl(user.organizationId),
   ])
-  const sectionLinks: SidebarLink[] = []
 
   return (
-    <div className={`${toneClass.bg} flex flex-1 flex-col md:flex-row`}>
+    <div className={`${toneClass.bg} flex min-w-0 flex-1 flex-col lg:flex-row`}>
       <RoleSidebarNav
         classLinks={classLinks}
-        description={description}
         links={[...links, ...studentLinks]}
         messageLinks={messageLinks}
-        logoUrl={logoUrl}
-        sectionLinks={sectionLinks}
         title={title}
         tone={tone}
-        userEmail={user.email}
+        userName={user.name || user.email || ""}
       />
       <section className="flex min-w-0 w-full flex-1 flex-col">
         {children}

@@ -9,15 +9,13 @@ import {
   requestUserDeletion,
   reviewUserDeletionRequest,
 } from "@/modules/admin/actions"
-import { getUserWhereForAdmin } from "@/modules/admin/access"
+import { getClassSectionWhereForAdmin, getUserWhereForAdmin } from "@/modules/admin/access"
 import {
   ActiveBadge,
   AdminPageHeader,
-  DataTable,
+  EmptyState,
   DeleteStatusBanner,
   matchesSearch,
-  TableCell,
-  TableRow,
 } from "@/modules/admin/components"
 import { getAcademicSetupOptions } from "@/modules/admin/data"
 import { ConfirmDeleteForm, ConfirmRemoval } from "@/modules/admin/delete-button"
@@ -65,7 +63,10 @@ export default async function UsersPage({
   const users = await getPrismaClient().user.findMany({
     where: getUserWhereForAdmin(admin.user),
     include: {
-      organization: true,
+      organization: { select: { name: true } },
+      _count: { select: { enrollments: { where: {
+        status: "ENROLLED", classSection: getClassSectionWhereForAdmin(admin.user),
+      } } } },
       studentProfile: {
         include: {
           currentGradeLevel: true,
@@ -126,22 +127,24 @@ export default async function UsersPage({
   )
 
   return (
-    <div className="space-y-6">
-      <AdminPageHeader
-        help={isSchoolAdminOnly ? <HelpTooltip>School admins can create instructor, parent, and student accounts in
-          their scope. Admin accounts and user deletion require super admin
-          approval.</HelpTooltip> : null}
-        title="Users"
-        description="School-managed users. Public registration is intentionally unavailable."
-      />
-      <nav aria-label="User roles" className="flex max-w-full gap-1 overflow-x-auto rounded-xl border bg-white p-1">
-        {[{ id: "", label: "All roles" }, ...Object.values(UserRole).filter((role) => role !== UserRole.ORG_ADMIN && role !== UserRole.HOMEROOM_TEACHER).map((id) => ({ id, label: id.toLowerCase().split("_").map((word) => word[0].toUpperCase() + word.slice(1)).join(" ") }))].map((item) => {
-          const query = new URLSearchParams({ q, organizationId, status, sort, dir })
-          if (item.id) query.set("role", item.id)
-          return <Link key={item.id} href={`/admin/users?${query}`} aria-current={role === item.id ? "page" : undefined} className={`flex min-h-11 shrink-0 items-center rounded-lg px-4 py-2 text-sm font-medium ${role === item.id ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"}`}>{item.label}</Link>
-        })}
-      </nav>
+    <div className="mx-auto w-full min-w-0 max-w-[1216px] space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <AdminPageHeader
+          help={isSchoolAdminOnly ? <HelpTooltip>School admins can create instructor, parent, and student accounts in
+            their scope. Admin accounts and user deletion require super admin
+            approval.</HelpTooltip> : null}
+          title="Users"
+          description="School-managed users. Public registration is intentionally unavailable."
+        />
+        <div className="flex flex-wrap gap-2">
+          <Button asChild variant="outline" className="min-h-11">
+            <Link href="/admin">{isSchoolAdminOnly ? "School overview" : "Overview"}</Link>
+          </Button>
+          <Button asChild className="min-h-11"><a href="#create-user">Create user</a></Button>
+        </div>
+      </div>
       <UserFilters
+        key={query.toString()}
         dir={dir}
         organizationId={organizationId}
         organizationOptions={admin.organizationOptions}
@@ -149,169 +152,103 @@ export default async function UsersPage({
         role={role}
         sort={sort}
         status={status}
-        resultSummary={`${filteredUsers.length} of ${users.length} users shown`}
       />
       <DeleteStatusBanner deleted={params.deleted} deleteError={params.deleteError} />
       <UserDeletionStatusBanners params={params} />
       {canManageAdminRoles ? (
         <PendingUserDeletionRequests requests={pendingDeletionRequests} />
       ) : null}
-      <UserForm
-        canManageAdminRoles={canManageAdminRoles}
-        campusOptions={admin.campusOptions}
-        gradeLevelOptions={admin.gradeLevelOptions}
-        homeroomOptions={admin.homeroomOptions}
-        organizationOptions={admin.organizationOptions}
-      />
-      <div id="user-results" tabIndex={-1} className="scroll-mt-20">
+      <section id="user-results" aria-labelledby="results-heading" tabIndex={-1} className="scroll-mt-20">
         {typeof params.focusUser === "string" ? <UserResultFocus userId={params.focusUser} /> : null}
-        <DataTable
-          empty={users.length ? "No matching users. Change the filters or select Reset." : "No users are available for your scope."}
-          headers={[
-            <SortHeader
-              dir={dir}
-              filters={{ organizationId, q, role, status }}
-              key="name"
-              label="Name"
-              sort={sort}
-              value="name"
-            />,
-            <SortHeader
-              dir={dir}
-              filters={{ organizationId, q, role, status }}
-              key="email"
-              label="Email"
-              sort={sort}
-              value="email"
-            />,
-            <SortHeader
-              dir={dir}
-              filters={{ organizationId, q, role, status }}
-              key="organization"
-              label="Organization"
-              sort={sort}
-              value="organization"
-            />,
-            <SortHeader
-              dir={dir}
-              filters={{ organizationId, q, role, status }}
-              key="role"
-              label="Roles"
-              sort={sort}
-              value="role"
-            />,
-            "Student placement",
-            <SortHeader
-              dir={dir}
-              filters={{ organizationId, q, role, status }}
-              key="status"
-              label="Status"
-              sort={sort}
-              value="status"
-            />,
-            "Edit",
-            "Delete",
-          ]}
-          rows={filteredUsers.map((user) => (
-            <TableRow key={user.id}>
-              <TableCell className="max-w-[220px] font-medium">
-                <Link
-                  className="block whitespace-normal break-words text-primary underline-offset-4 hover:underline"
-                  id={`user-row-${user.id}`}
-                  href={detailHref(user.id)}
-                  title={user.name}
-                >
-                  {user.name}
-                </Link>
-              </TableCell>
-              <TableCell className="max-w-[240px] truncate" title={user.email ?? "-"}>
-                {user.email ?? "-"}
-              </TableCell>
-              <TableCell className="max-w-[220px] truncate" title={user.organization.name}>
-                {user.organization.name}
-              </TableCell>
-              <TableCell className="max-w-[280px] truncate">
-                <span
-                  title={
-                    user.roleAssignments
-                      .map((assignment) =>
-                        assignment.campus
-                          ? `${assignment.role} (${assignment.campus.name})`
-                          : assignment.role
-                      )
-                      .join(", ") || "-"
-                  }
-                >
-                  {user.roleAssignments
-                    .map((assignment) =>
-                      assignment.campus
-                        ? `${assignment.role} (${assignment.campus.name})`
-                        : assignment.role
-                    )
-                    .join(", ") || "-"}
-                </span>
-              </TableCell>
-              <TableCell>
-                {user.studentProfile ? (
-                  <div className="space-y-1 text-sm">
-                    <div>
-                      {user.studentProfile.currentGradeLevel?.name ?? "No grade"}
-                    </div>
-                    <div className="text-xs text-muted-foreground">
-                      {user.studentProfile.homeroom?.name ?? "No homeroom"}
-                    </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-input pb-3">
+          <h2 id="results-heading" className="text-xl font-semibold">Search results</h2>
+          <p role="status" className="text-sm text-muted-foreground">{filteredUsers.length} of {users.length} users shown</p>
+        </div>
+        {!filteredUsers.length ? (
+          <EmptyState label={users.length ? "No matching users. Change the filters or select Reset." : "No users are available for your scope."} />
+        ) : null}
+        <ul className="divide-y">
+          {filteredUsers.map((user) => {
+            const href = detailHref(user.id)
+            const protectedUser = !canManageAdminRoles && user.roleAssignments.some(item => item.role === UserRole.SUPER_ADMIN)
+            const student = user.roleAssignments.some(item => item.role === UserRole.STUDENT)
+            const placement = [user.studentProfile?.currentGradeLevel?.name, user.studentProfile?.homeroom?.name].filter(Boolean)
+            const classCount = user._count.enrollments
+            return (
+              <li key={user.id} className="flex min-w-0 flex-wrap items-center justify-between gap-3 py-4">
+                <div className="min-w-0 grow basis-64 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link className="inline-flex min-h-11 min-w-0 max-w-full items-center text-base font-semibold text-primary underline-offset-4 hover:underline"
+                      id={`user-row-${user.id}`} href={href}>
+                      {user.name}
+                    </Link>
+                    <ActiveBadge active={user.isActive} />
                   </div>
-                ) : (
-                  "-"
-                )}
-              </TableCell>
-              <TableCell>
-                <ActiveBadge active={user.isActive} />
-              </TableCell>
-              <TableCell>
-                <Button asChild size="sm" variant="outline">
-                  <Link href={detailHref(user.id)}>{!canManageAdminRoles && user.roleAssignments.some((item) => item.role === UserRole.SUPER_ADMIN) ? "View" : "Edit"}</Link>
-                </Button>
-              </TableCell>
-              <TableCell>
-                {admin.user.id === user.id ? (
-                  <span className="text-sm text-muted-foreground">Your account</span>
-                ) : canManageAdminRoles ? (
-                  <ConfirmDeleteForm
-                    action={deleteAdminEntity}
-                    entity="user"
-                    id={user.id}
-                    title="Delete user?"
-                    confirmLabel="Delete user"
-                    message={`${user.name} · ${user.email ?? user.organization.name}`}
-                    returnPath="/admin/users"
-                  />
-                ) : pendingDeletionByUserId.has(user.id) ? (
-                  <span className="rounded-full bg-amber-50 px-2 py-1 text-xs font-medium text-amber-700">
-                    Delete requested
-                  </span>
-                ) : (
-                  <ConfirmDeleteForm
-                    action={requestUserDeletion}
-                    entity="user"
-                    id={user.id}
-                    label="Request delete"
-                    title="Request user deletion?"
-                    confirmLabel="Send deletion request"
-                    pendingLabel="Sending request..."
-                    message={`${user.name} · ${user.email ?? user.organization.name}`}
-                    returnPath="/admin/users"
-                    warning="This sends an approval request only. A super admin must approve before the user is deleted."
-                  />
-                )}
-              </TableCell>
-            </TableRow>
-          ))}
-          minWidth="min-w-[980px]"
+                  <p>{[user.email, user.organization.name].filter(Boolean).join(" · ")}
+                    {student ? ` · ${classCount} ${classCount === 1 ? "class" : "classes"}` : null}
+                  </p>
+                  <p>{user.roleAssignments.map(item => [roleName(item.role), item.campus?.name].filter(Boolean).join(" / ")).join(", ")}
+                    {placement.length ? " · " + placement.join(" / ") : null}</p>
+                </div>
+                <div className="flex min-w-0 flex-wrap items-center gap-2 [&_button]:min-h-11">
+                  {student && !protectedUser ? <Button asChild variant="outline" className="min-h-11">
+                    <Link href={href + "#student-enrollment"}>Manage classes<span className="sr-only"> for {user.name}</span></Link>
+                  </Button> : null}
+                  <Button asChild variant="outline" className="min-h-11">
+                    <Link href={href + "#account-details"}>{protectedUser ? "View" : "Edit"}<span className="sr-only"> {user.name}</span></Link>
+                  </Button>
+                  {protectedUser ? null : admin.user.id === user.id ? (
+                    <span className="text-sm text-muted-foreground">Your account</span>
+                  ) : canManageAdminRoles ? (
+                    <ConfirmDeleteForm
+                      action={deleteAdminEntity}
+                      entity="user"
+                      id={user.id}
+                      title="Delete user?"
+                      confirmLabel="Delete user"
+                      message={`${user.name} · ${user.email ?? user.organization.name}`}
+                      returnPath="/admin/users"
+                    />
+                  ) : pendingDeletionByUserId.has(user.id) ? (
+                    <span className="rounded-full bg-amber-50 px-2 py-1 text-xs font-medium text-amber-700">
+                      Delete requested
+                    </span>
+                  ) : (
+                    <ConfirmDeleteForm
+                      action={requestUserDeletion}
+                      entity="user"
+                      id={user.id}
+                      label="Request delete"
+                      title="Request user deletion?"
+                      confirmLabel="Send deletion request"
+                      pendingLabel="Sending request..."
+                      message={`${user.name} · ${user.email ?? user.organization.name}`}
+                      returnPath="/admin/users"
+                      warning="This sends an approval request only. A super admin must approve before the user is deleted."
+                    />
+                  )}
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      </section>
+      <div id="create-user" className="scroll-mt-20" tabIndex={-1}>
+        <UserForm
+          canManageAdminRoles={canManageAdminRoles}
+          campusOptions={admin.campusOptions}
+          gradeLevelOptions={admin.gradeLevelOptions}
+          homeroomOptions={admin.homeroomOptions}
+          organizationOptions={admin.organizationOptions}
         />
+        <Button asChild variant="outline" className="mt-4 min-h-11"><a href="#user-results">Back to results</a></Button>
       </div>
     </div>
   )
+}
+
+function roleName(role: string) {
+  return role.toLowerCase().split("_").map(word => word[0].toUpperCase() + word.slice(1)).join(" ")
 }
 
 function UserDeletionStatusBanners({
@@ -469,7 +406,6 @@ function UserFilters({
   organizationId,
   organizationOptions,
   q,
-  resultSummary,
   role,
   sort,
   status,
@@ -478,98 +414,57 @@ function UserFilters({
   organizationId: string
   organizationOptions: { id: string; label: string }[]
   q: string
-  resultSummary: string
   role: string
   sort: UserSort
   status: string
 }) {
+  const field = "h-11 min-w-0 w-full rounded-md border border-input bg-white px-3 text-base font-normal"
+  const label = "grid min-w-0 gap-1 text-sm font-medium"
   return (
-    <form action="/admin/users#user-results" className="lms-soft-panel rounded-lg p-3">
-      <input name="sort" type="hidden" value={sort} />
-      <input name="dir" type="hidden" value={dir} />
-      <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-4">
-        <input
-          className="h-9 rounded-lg border border-input bg-background px-3 text-sm"
-          defaultValue={q}
-          aria-label="Search users by name, login ID or role"
-          name="q"
-          placeholder="Search name, login ID, role..."
-        />
-        <select
-          className="h-9 rounded-lg border border-input bg-background px-3 text-sm"
-          defaultValue={organizationId}
-          aria-label="Organization"
-          name="organizationId"
-        >
-          <option value="">All organizations</option>
-          {organizationOptions.map((option) => (
-            <option key={option.id} value={option.id}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-        <input name="role" type="hidden" value={role} />
-        <select
-          className="h-9 rounded-lg border border-input bg-background px-3 text-sm"
-          defaultValue={status}
-          aria-label="Account status"
-          name="status"
-        >
-          <option value="">All statuses</option>
-          <option value="active">Active</option>
-          <option value="inactive">Inactive</option>
-        </select>
-        <div className="flex gap-2">
-          <Button type="submit" variant="outline">
-            Search
-          </Button>
-          <Button asChild type="button" variant="ghost">
-            <Link href="/admin/users#user-results">Reset</Link>
-          </Button>
+    <form action="/admin/users#user-results" className="space-y-3">
+      <div className="grid min-w-0 items-end gap-3 sm:grid-cols-2 xl:grid-cols-[1.3fr_1fr_1.5fr_1fr_auto]">
+        <label className={label}>School
+          <select className={field} defaultValue={organizationId} name="organizationId">
+            <option value="">All schools</option>
+            {organizationOptions.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+          </select>
+        </label>
+        <label className={label}>Role
+          <select className={field} name="role" defaultValue={role}>
+            <option value="">All roles</option>
+            {Object.values(UserRole).filter(item => item === role || (item !== UserRole.ORG_ADMIN && item !== UserRole.HOMEROOM_TEACHER))
+              .map(item => <option key={item} value={item}>{roleName(item)}</option>)}
+          </select>
+        </label>
+        <label className={label}>Name or login ID
+          <input className={field} defaultValue={q} type="search" name="q" placeholder="Search users" />
+        </label>
+        <label className={label}>Account status
+          <select className={field} defaultValue={status} name="status">
+            <option value="">All statuses</option>
+            <option value="active">Active</option>
+            <option value="inactive">Inactive</option>
+          </select>
+        </label>
+        <div className="flex flex-wrap gap-2 sm:col-span-2 xl:col-span-1">
+          <Button className="min-h-11" type="submit">Search</Button>
+          <Button asChild variant="outline" className="min-h-11"><Link href="/admin/users">Reset</Link></Button>
         </div>
       </div>
-      <p className="mt-2 text-xs text-muted-foreground">{resultSummary}</p>
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <label htmlFor="sort-by">Sort by</label>
+        <select name="sort" id="sort-by" defaultValue={sort} className="h-11 max-w-full rounded-md border border-input bg-white px-2">
+          <option value="name">Name</option>
+          <option value="email">Login ID</option>
+          <option value="organization">School</option>
+          <option value="role">Role</option>
+          <option value="status">Status</option>
+        </select>
+        <select aria-label="Sort direction" name="dir" defaultValue={dir} className="h-11 max-w-full rounded-md border border-input bg-white px-2">
+          <option value="asc">Ascending</option>
+          <option value="desc">Descending</option>
+        </select>
+      </div>
     </form>
   )
 }
-
-function SortHeader({
-  dir,
-  filters,
-  label,
-  sort,
-  value,
-}: {
-  dir: "asc" | "desc"
-  filters: {
-    organizationId: string
-    q: string
-    role: string
-    status: string
-  }
-  label: string
-  sort: UserSort
-  value: UserSort
-}) {
-  const nextDir = sort === value && dir === "asc" ? "desc" : "asc"
-  const search = new URLSearchParams()
-
-  for (const [key, filterValue] of Object.entries(filters)) {
-    if (filterValue) search.set(key, filterValue)
-  }
-  search.set("sort", value)
-  search.set("dir", nextDir)
-
-  return (
-    <Link
-      className="inline-flex items-center gap-1 font-semibold text-foreground hover:text-primary"
-      href={`/admin/users?${search.toString()}#user-results`}
-    >
-      {label}
-      <span className="text-xs text-muted-foreground">
-        {sort === value ? (dir === "asc" ? "ASC" : "DESC") : "Sort"}
-      </span>
-    </Link>
-  )
-}
-

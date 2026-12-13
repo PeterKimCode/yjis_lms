@@ -76,35 +76,29 @@ export default async function AdminUserDetailPage({
   )
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <AdminPageHeader
-          title={user.name}
-          description="Edit the user profile, role scope, student placement, family links, and student academic record."
-        />
-        <Button asChild variant="outline">
-          <Link href={usersReturnHref(await searchParams, user.id)}>Back to users</Link>
-        </Button>
-      </div>
-
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-        <SummaryItem label="Email" value={user.email ?? "-"} />
-        <SummaryItem label="Organization" value={user.organization.name} />
-        <SummaryItem
-          label="Roles"
-          value={roles.length ? roles.join(", ") : "-"}
-        />
-        <div className="rounded-lg border bg-white p-3">
-          <div className="text-xs font-medium text-muted-foreground">Status</div>
-          <div className="mt-2">
+    <div id="student-enrollment" className="mx-auto w-full min-w-0 max-w-[1216px] scroll-mt-20 space-y-6">
+      <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 [overflow-wrap:anywhere]">
+          <AdminPageHeader
+            title={user.name}
+            description="Edit the user profile, role scope, student placement, family links, and student academic record."
+          />
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+            <span>{[user.email, user.organization.name, roles.join(", ").replaceAll("_", " ")].filter(Boolean).join(" · ")}</span>
             <ActiveBadge active={user.isActive} />
           </div>
         </div>
+        <Button asChild variant="outline" className="min-h-11">
+          <Link href={usersReturnHref(await searchParams, user.id)}>Back to results</Link>
+        </Button>
       </div>
 
-      {enrollmentData && !readOnly ? <DetailsSection title={enrollmentData.mode === "student" ? "Enrolled classes" : "Assigned classes / Student enrollment"} defaultOpen>
-        <UserEnrollmentPanel key={user.id} userId={user.id} data={enrollmentData} />
-      </DetailsSection> : null}
+      {enrollmentData && !readOnly ? <section aria-labelledby="enrollment-heading" className="space-y-4">
+        <h2 id="enrollment-heading" className="border-b border-input pb-3 text-xl font-semibold">
+          {enrollmentData.mode === "student" ? "Student enrollment" : "Assigned classes / Student enrollment"}
+        </h2>
+        <UserEnrollmentPanel key={user.id} userId={user.id} userName={user.name} data={enrollmentData} />
+      </section> : null}
 
       {isStudent && !isSchoolAdminOnly ? (
         <StudentAcademicOverview user={user} />
@@ -118,27 +112,29 @@ export default async function AdminUserDetailPage({
         </DetailsSection>
       ) : null}
 
-      <DetailsSection title="Account details" defaultOpen>
-        {readOnly ? <p className="text-sm text-muted-foreground">This Super Admin account is read-only. Only Super Admins can edit it.</p> : <>
-        <AdminUserAvatarForm
-          avatarUrl={
-            user.avatarFileAsset
-              ? `/api/files/${user.avatarFileAsset.id}/download?disposition=inline`
-              : null
-          }
-          userId={user.id}
-          userName={user.name}
-        />
-        <UserForm
-          canManageAdminRoles={canManageAdminRoles}
-          campusOptions={detail.campusOptions}
-          gradeLevelOptions={detail.gradeLevelOptions}
-          homeroomOptions={detail.homeroomOptions}
-          organizationOptions={detail.organizationOptions}
-          user={toUserFormValue(user)}
-        />
-        </>}
-      </DetailsSection>
+      <div id="account-details" className="scroll-mt-20">
+        <DetailsSection title="Account details" defaultOpen>
+          {readOnly ? <p className="text-sm text-muted-foreground">This Super Admin account is read-only. Only Super Admins can edit it.</p> : <>
+          <AdminUserAvatarForm
+            avatarUrl={
+              user.avatarFileAsset
+                ? `/api/files/${user.avatarFileAsset.id}/download?disposition=inline`
+                : null
+            }
+            userId={user.id}
+            userName={user.name}
+          />
+          <UserForm
+            canManageAdminRoles={canManageAdminRoles}
+            campusOptions={detail.campusOptions}
+            gradeLevelOptions={detail.gradeLevelOptions}
+            homeroomOptions={detail.homeroomOptions}
+            organizationOptions={detail.organizationOptions}
+            user={toUserFormValue(user)}
+          />
+          </>}
+        </DetailsSection>
+      </div>
 
       {isParent && !isSchoolAdminOnly ? (
         <DetailsSection title="Linked students" defaultOpen>

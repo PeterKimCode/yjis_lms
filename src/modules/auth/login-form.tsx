@@ -5,7 +5,6 @@ import { signIn } from "next-auth/react"
 import { LogIn } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardFooter } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { PasswordInput } from "@/components/ui/password-input"
 
@@ -83,49 +82,45 @@ export function LoginForm({
   }
 
   return (
-    <Card>
-      <form action="/login" method="post" onSubmit={handleSubmit}>
-        <CardContent className="space-y-5 pt-6 pb-3">
-          <div className="space-y-2">
-            <label className="text-sm font-medium" htmlFor="email">
-              Login ID
-            </label>
-            <Input
-              id="email"
-              name="email"
-              type="text"
-              autoComplete="username"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              required
-            />
-          </div>
-          <div className="space-y-2">
-            <label className="text-sm font-medium" htmlFor="password">
-              Password
-            </label>
-            <PasswordInput
-              id="password"
-              name="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              required
-            />
-          </div>
-          {error ? (
-            <p className="text-sm text-destructive" role="alert">
-              {error}
-            </p>
-          ) : null}
-        </CardContent>
-        <CardFooter className="mt-3 pt-4">
-          <Button className="w-full" type="submit" disabled={isSubmitting}>
-            <LogIn />
-            {isSubmitting ? "Logging in..." : "Log In"}
-          </Button>
-        </CardFooter>
-      </form>
-    </Card>
+    <form action="/login" method="post" onSubmit={handleSubmit} className="grid gap-5" aria-busy={isSubmitting}>
+      <div className="space-y-2">
+        <label className="block text-base font-semibold" htmlFor="email">
+          Login ID
+        </label>
+        <Input
+          id="email"
+          name="email"
+          type="text"
+          autoComplete="username"
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+          className="h-12 text-base md:text-base"
+          required
+        />
+      </div>
+      <div className="space-y-2">
+        <label className="block text-base font-semibold" htmlFor="password">
+          Password
+        </label>
+        <PasswordInput
+          id="password"
+          name="password"
+          autoComplete="current-password"
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+          className="h-12 text-base md:text-base"
+          required
+        />
+      </div>
+      {error ? (
+        <p className="text-base text-destructive" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <Button className="min-h-12 w-full" type="submit" disabled={isSubmitting}>
+        <LogIn />
+        {isSubmitting ? "Logging in..." : "Log in"}
+      </Button>
+    </form>
   )
 }

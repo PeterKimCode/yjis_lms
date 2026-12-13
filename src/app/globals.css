@@ -220,7 +220,10 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  body { padding-bottom: calc(5rem + env(safe-area-inset-bottom)); }
+  body:has(.mobile-navigation) { padding-bottom: calc(4.25rem + env(safe-area-inset-bottom)); }
+  body:not(:has(.mobile-navigation)) { padding-bottom: 0; }
+  html:has(.mobile-navigation) { scroll-padding-bottom: calc(5rem + env(safe-area-inset-bottom)); }
+  body:has(:is(textarea, input:not([type="checkbox"], [type="radio"]), [contenteditable="true"]):focus) .mobile-navigation { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -273,6 +276,37 @@
 .sidebar-heading button { color: var(--sidebar-header-foreground); }
 .sidebar-heading button:hover { background: #455257; }
 .sidebar-scroll { background: var(--sidebar); }
+.workspace-link {
+  display: flex;
+  min-height: 44px;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 7px;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: left;
+}
+.workspace-link:hover { background: #f0e6d4; }
+.workspace-link[aria-current="page"] { background: var(--sidebar-primary); color: white; }
+.sidebar-actions .workspace-link:is(:hover, [aria-current="page"]) { background: #455257; color: white; }
+:is(.sidebar-heading, .sidebar-actions, .site-footer) :is(button, a):focus-visible {
+  outline: 2px solid #ffdfa8;
+  outline-offset: 1px;
+}
+@media (min-width: 1024px) {
+  body:has(.workspace-sidebar) .site-footer { padding-left: calc(244px + 1.5rem); }
+  body:has(.workspace-sidebar[data-compact="true"]) .site-footer { padding-left: 6.5rem; }
+}
+@media (max-height: 500px) {
+  .workspace-drawer .sidebar-actions nav { display: grid; grid-template-columns: 1fr 1fr; }
+  .workspace-drawer .sidebar-actions .workspace-link { gap: 6px; padding-inline: 4px; font-size: 14px; }
+  .workspace-drawer .sidebar-heading, .workspace-drawer .sidebar-scroll { padding-block: 4px; }
+  .workspace-sidebar { overflow-y: auto; }
+  .workspace-sidebar .sidebar-scroll { min-height: 110px; }
+}
 .sidebar-actions {
   background: var(--sidebar-footer);
   color: var(--sidebar-footer-foreground);

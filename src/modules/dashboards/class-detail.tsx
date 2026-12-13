@@ -6,6 +6,7 @@ import { Fragment, type ReactNode } from "react"
 import { CheckCircle2 } from "lucide-react"
 import { AttendanceStatus, DeliveryMode } from "@prisma/client"
 import { AttendanceBadge } from "@/modules/attendance/status-display"
+import { attendanceLabels } from "@/modules/attendance/smart-shared"
 
 import { Button } from "@/components/ui/button"
 import { FormDialog } from "@/components/form-dialog"
@@ -391,7 +392,7 @@ export async function ClassSectionDetail({
                       </Button>
                     ) : session.attendanceSession ? (
                       <Button asChild size="sm" variant="outline">
-                        <Link href={`/instructor/classes/${section.id}?tab=attendance`}>Manage attendance</Link>
+                        <Link href={`/instructor/classes/${section.id}?tab=attendance#attendance-${session.attendanceSession.id}`}>Manage attendance</Link>
                       </Button>
                     ) : (
                       <div className="flex flex-wrap gap-2">
@@ -463,59 +464,66 @@ export async function ClassSectionDetail({
               />
             </div>
             {mode === "instructor" ? (
-              <p className="text-xs text-muted-foreground">
-                Policy: late after{" "}
-                {policies.attendance.lateThresholdMinutes ?? "not set"} minutes,
-                late counts as absence:{" "}
-                {policies.attendance.countLateAsAbsence ? "yes" : "no"}, override:{" "}
-                {policies.attendance.allowInstructorOverride ? "allowed" : "blocked"},
-                absence fail threshold:{" "}
-                {policies.attendance.absenceFailThresholdRate
-                  ? `${policies.attendance.absenceFailThresholdRate}%`
-                  : "not set"}.
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="lms-help-heading text-xl font-semibold">Manage attendance
+                <HelpTooltip>
+                  Policy: late after{" "}
+                  {policies.attendance.lateThresholdMinutes ?? "not set"} minutes,
+                  late counts as absence:{" "}
+                  {policies.attendance.countLateAsAbsence ? "yes" : "no"}, override:{" "}
+                  {policies.attendance.allowInstructorOverride ? "allowed" : "blocked"},
+                  absence fail threshold:{" "}
+                  {policies.attendance.absenceFailThresholdRate
+                    ? `${policies.attendance.absenceFailThresholdRate}%`
+                    : "not set"}.
+                </HelpTooltip></h3>
+                <span className="rounded-md bg-amber-50 px-3 py-2 font-medium text-amber-950">
+                  {visibleAttendanceRecords.filter((record) => record.status === AttendanceStatus.PENDING).length} unconfirmed records
+                </span>
+              </div>
             ) : null}
             {mode === "instructor" ? (
               section.attendanceSessions.length ? (
-                <details className="rounded-md border bg-white p-3">
-                  <summary className="cursor-pointer text-sm font-medium">
-                    Manage attendance
-                  </summary>
-                  <div className="space-y-3 pt-3">
-                    {section.attendanceSessions.map((attendance) => attendance.qrOpenedAt ? (
-                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-white p-3" key={attendance.id}>
-                        <span className="text-sm font-medium">{attendance.title ?? "Attendance"} · {classTime(attendance.takenAt)}</span>
-                        {attendance.classSessionId ? (
-                          <Button asChild size="sm" variant="outline"><Link href={`/attendance/${attendance.classSessionId}`}>Review QR attendance</Link></Button>
-                        ) : null}
-                      </div>
-                    ) : (
-                      <details
-                        className="rounded-md border bg-white p-3"
-                        key={attendance.id}
-                      >
-                        <summary className="cursor-pointer text-sm font-medium">
-                          {attendance.title ?? "Attendance"} -{" "}
-                          {classTime(attendance.takenAt)}
-                        <HelpTooltip>New records start as Pending. Choose a status for each student you have checked. Pending records do not affect attendance rates.</HelpTooltip></summary>
-                        <div className="pt-3">
-                          <ManualAttendanceForm action={saveAttendanceRecords}>
-                            <input
-                              name="attendanceSessionId"
-                              type="hidden"
-                              value={attendance.id}
-                            />
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <Button size="sm" type="submit">
-                                Save all
-                              </Button>
+                <div className="space-y-5">
+                  {section.attendanceSessions.map((attendance) => attendance.qrOpenedAt ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-white p-3" key={attendance.id}>
+                      <span className="font-medium">{attendance.title ?? "Attendance"} · {classTime(attendance.takenAt)}</span>
+                      <span className="text-sm">{attendance.records.filter((item) => item.status === AttendanceStatus.PENDING).length} unconfirmed</span>
+                      {attendance.classSessionId ? (
+                        <Button asChild size="lg" variant="outline"><Link href={`/attendance/${attendance.classSessionId}`}>Review QR attendance</Link></Button>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <section
+                      id={`attendance-${attendance.id}`}
+                      className="scroll-mt-24 border-t pt-4"
+                      key={attendance.id}
+                    >
+                      <h4 className="lms-help-heading font-semibold">
+                        {attendance.title ?? attendance.classSession?.title ?? "Attendance"} ·{" "}
+                        {classTime(attendance.takenAt)}
+                        <HelpTooltip>Choose a status for each student you have checked. Unconfirmed records do not affect attendance rates.</HelpTooltip>
+                      </h4>
+                      <p className="mt-1 text-sm text-muted-foreground">
+                        {attendance.records.length} students · {attendance.records.filter((item) => item.status === AttendanceStatus.PENDING).length} unconfirmed
+                      </p>
+                      <div className="pt-3">
+                        <ManualAttendanceForm action={saveAttendanceRecords}>
+                          <input
+                            name="attendanceSessionId"
+                            type="hidden"
+                            value={attendance.id}
+                          />
+                          {attendance.records.length ? (
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                              <p className="text-sm text-muted-foreground">Unconfirmed students stay unconfirmed when you save.</p>
+                              <Button size="lg" type="submit">Save attendance</Button>
                             </div>
-                            <SimpleTable
-                              empty="No attendance records were created."
-                              headers={["Student", "Email", "Status", "Note", "Save"]}
-                              rows={attendance.records.map((record, index) => (
-                              <TableRow key={`${record.id}-${record.updatedAt.toISOString()}`}>
-                                <TableCell className="font-medium">
+                          ) : <EmptyState>No attendance records were created.</EmptyState>}
+                          <div className="min-w-0 divide-y">
+                            {attendance.records.map((record, index) => (
+                              <div className="grid min-w-0 items-end gap-3 py-4 wrap-anywhere md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] xl:grid-cols-[minmax(0,1fr)_12rem_minmax(0,1fr)_auto]" key={`${record.id}-${record.updatedAt.toISOString()}`}>
+                                <div className="min-w-0 self-center font-medium">
                                   <input
                                     name="studentId"
                                     type="hidden"
@@ -523,50 +531,58 @@ export async function ClassSectionDetail({
                                   />
                                   <input name="recordUpdatedAt" type="hidden" value={record.updatedAt.toISOString()} />
                                   {record.student.name}
-                                </TableCell>
-                                <TableCell>{record.student.email ?? "-"}</TableCell>
-                                <TableCell>
+                                  <span className="block text-sm font-normal text-muted-foreground">{record.student.email}</span>
+                                </div>
+                                <label className="grid min-w-0 gap-1 text-sm">
+                                    Status
                                     <select
-                                      className="h-8 rounded-md border bg-background px-2 text-sm"
+                                      aria-label={`Attendance status for ${record.student.name}`}
+                                      className="min-h-11 w-full min-w-0 rounded-md border bg-background px-2"
                                       name="status"
                                       defaultValue={record.status}
                                     >
                                       {Object.values(AttendanceStatus).map(
                                         (status) => (
                                           <option key={status} value={status}>
-                                            {status}
+                                            {status === AttendanceStatus.PENDING ? "Unconfirmed" : attendanceLabels[status]}
                                           </option>
                                         )
                                       )}
                                     </select>
-                                </TableCell>
-                                <TableCell>
+                                </label>
+                                <label className="grid min-w-0 gap-1 text-sm">
+                                  Note
                                   <Input
                                     name="note"
+                                    aria-label={`Attendance note for ${record.student.name}`}
+                                    className="min-h-11 scroll-my-24"
                                     defaultValue={record.note ?? ""}
                                     placeholder="Optional"
                                   />
-                                </TableCell>
-                                <TableCell>
+                                </label>
                                   <Button
                                     name="recordIndex"
-                                    size="sm"
+                                    aria-label={`Save attendance for ${record.student.name}`}
+                                    size="lg"
                                     type="submit"
                                     value={index}
                                     variant="outline"
                                   >
                                     Save
                                   </Button>
-                                </TableCell>
-                              </TableRow>
-                              ))}
-                            />
-                          </ManualAttendanceForm>
-                        </div>
-                      </details>
-                    ))}
-                  </div>
-                </details>
+                              </div>
+                            ))}
+                          </div>
+                          {attendance.records.length > 4 && (
+                            <div className="flex flex-wrap justify-end">
+                              <Button size="lg" type="submit">Save attendance</Button>
+                            </div>
+                          )}
+                        </ManualAttendanceForm>
+                      </div>
+                    </section>
+                  ))}
+                </div>
               ) : (
                 <EmptyState>
                   Create a class session, then click Take attendance.
