@@ -41,7 +41,7 @@ export function AdminSidebar({ role, userName, superAdmin, schoolOnly, messages 
   if (superAdmin) {
     sections.push(
       { title: "School operations", links: [classes, attendance, users, ...reviews] },
-      { title: "Communication & resources", links: [boards, notices, files] },
+      { title: "Communication", links: [boards, notices, files] },
     )
   }
   if (!schoolOnly) sections.push({ title: "Academic setup", links: adminSetupLinks })
@@ -69,8 +69,8 @@ export function AdminSidebar({ role, userName, superAdmin, schoolOnly, messages 
         {group(primary, compact, close)}
         {sections.map(({ title, links }) => (
           <div key={title} role="group" aria-label={menuText(title)}
-            className="mt-2 grid min-w-0 grid-cols-1 gap-1 border-t border-sidebar-border pt-2">
-            {!compact && <span className="px-3 py-1 text-sm font-semibold text-muted-foreground [overflow-wrap:anywhere]">{menuText(title)}</span>}
+            className="mt-2 grid min-w-0 grid-cols-1 gap-1 border-t border-sidebar-border pt-2 lg:mt-1 lg:gap-0.5 lg:pt-1">
+            {!compact && <span className="px-3 py-1 text-sm font-semibold text-[#685e50] [overflow-wrap:anywhere] lg:text-[0.8125rem] lg:leading-snug">{menuText(title)}</span>}
             {group(links, compact, close)}
           </div>
         ))}

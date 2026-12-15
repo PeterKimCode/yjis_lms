@@ -191,7 +191,7 @@ export function SearchForm({
 }) {
   return (
     <form
-      className="lms-soft-panel sticky top-16 z-20 rounded-lg p-3 supports-[backdrop-filter]:bg-white/85"
+      className="lms-soft-panel sticky top-16 lg:top-(--workspace-header-height) z-20 rounded-lg p-3 supports-[backdrop-filter]:bg-white/85"
       action=""
     >
       {hiddenFields

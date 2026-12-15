@@ -79,7 +79,7 @@ const labels:Record<string,string> = {
   "Overview":"첫 화면", "Family overview":"우리 아이 학교생활", "Home":"홈", "Classes":"수업", "My classes":"내 수업",
   "Tasks":"할 일", "Messages":"메시지", "Children":"자녀", "Alerts":"알림","Notifications":"알림","School attendance":"학교 출석",
   "Assignments":"과제","Exams / Quiz":"시험 / 퀴즈","Browse classes":"수업 둘러보기","Help & Contact":"도움말 및 문의","Logout":"로그아웃",
-  "School operations":"학교 운영","Communication & resources":"소통 및 자료","System":"시스템",
+  "School operations":"학교 운영","Communication":"소통 및 자료","System":"시스템",
   "Academic setup":"학사 설정","Grades & Documents":"성적 및 증명서","Enrollment requests":"수강 신청","Login notices":"로그인 공지",
   "Users":"사용자","Attendance":"출석","Boards":"게시판","Files":"파일","Audit Logs":"감사 기록","Organizations":"학교",
   "Campuses":"캠퍼스","Departments":"학과","Grade Levels":"학년","Homerooms":"반","Policies":"학교 정책","Academic Calendar":"학사 일정",

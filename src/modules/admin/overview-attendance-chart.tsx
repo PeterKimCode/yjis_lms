@@ -1,5 +1,6 @@
 "use client"
 
+import { ChartColumn } from "lucide-react"
 import { useState } from "react"
 import { HelpTooltip } from "@/components/help-tooltip"
 import { Button } from "@/components/ui/button"
@@ -53,7 +54,8 @@ export function AttendanceTrend({ days, months, ko }: Pick<OverviewAttendanceDat
           </li>
         })}
       </ul>
-    ) : <p role="status" className="border-t py-4 text-sm text-muted-foreground">
+    ) : <p role="status" className="flex items-center gap-3 rounded-md bg-[#F7F8FA] p-5 text-sm text-[#515967]">
+      <ChartColumn aria-hidden className="size-6 shrink-0" />
       {ko ? "선택한 기간에 출석률을 계산할 기록이 없습니다." : "No attendance rate is available for this period."}
     </p>}
   </section>

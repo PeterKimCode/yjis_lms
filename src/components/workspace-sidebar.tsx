@@ -46,8 +46,8 @@ export function WorkspaceSidebar({ home, role, userName, messages, children }: P
           <Icon className="size-5" aria-hidden="true" />
         </button>
       </div>
-      <div className="sidebar-scroll min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 py-4">
-        <nav aria-label={role + " navigation"} className="grid min-w-0 grid-cols-1 gap-1">
+      <div className="sidebar-scroll min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-3 py-4 lg:py-2">
+        <nav aria-label={role + " navigation"} className="grid min-w-0 grid-cols-1 gap-1 lg:gap-0.5">
           {children(compact, close)}
         </nav>
         {!compact && pathname.startsWith("/messages") && messages.length > 0 && (
@@ -63,10 +63,9 @@ export function WorkspaceSidebar({ home, role, userName, messages, children }: P
       <SidebarFooter compact={compact} onNavigate={close} />
     </>
   }
-  const width = collapsed ? "w-20" : "w-[244px]"
   return <>
-    <div aria-hidden="true" className={`hidden shrink-0 lg:block ${width}`} />
-    <aside data-compact={collapsed} className={`workspace-sidebar fixed bottom-0 left-0 top-[68px] z-30 hidden flex-col overflow-hidden border-r border-sidebar-border bg-sidebar text-sidebar-foreground lg:flex ${width}`}>
+    <div aria-hidden="true" className="hidden w-(--workspace-rail) shrink-0 lg:block" />
+    <aside data-compact={collapsed} className="workspace-sidebar fixed inset-y-0 left-0 z-30 w-(--workspace-rail) hidden flex-col overflow-hidden border-r border-sidebar-border bg-sidebar text-sidebar-foreground lg:flex">
       {contents(collapsed)}
     </aside>
     <Dialog open={open} onOpenChange={setOpen}>

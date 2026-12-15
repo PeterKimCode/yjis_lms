@@ -46,20 +46,67 @@ async function signIn(role) {
   await page.waitForLoadState("networkidle")
   return page
 }
+async function checkShell(page, label) {
+  const issue = await page.evaluate(async () => {
+    await document.fonts.ready
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+    if (document.documentElement.scrollWidth > innerWidth) {
+      return [...document.querySelectorAll("header *,main *")].filter(el => el.getBoundingClientRect().right > innerWidth + 1).slice(0,3).map(el=>el.outerHTML.slice(0,105)).join(" ") || "body overflow"
+    }
+    // Radix temporarily hides the workspace and locks scrolling while dialogs are open.
+    if (document.querySelector('[role="dialog"][data-state="open"]')) return ""
+    const box = selector => document.querySelector(selector).getBoundingClientRect()
+    const sidebar = box(".workspace-sidebar")
+    const header = box(".workspace-header")
+    const footer = box(".site-footer")
+    const content = box("#main-content > div > :is(main, section)")
+    if (innerWidth >= 1024) {
+      if (!sidebar.width || sidebar.left || sidebar.top || sidebar.bottom !== innerHeight) return "sidebar does not fill the left edge"
+    } else if (sidebar.width || !box("#workspace-menu button").width) return "mobile menu unavailable"
+    if ([header, footer, content].some(rect => Math.abs(rect.left - sidebar.right) > 1)) return "misaligned workspace edges"
+    if (header.top || Math.abs(header.right - document.documentElement.clientWidth) > 1) return "header outside viewport"
+    return ""
+  })
+  assert.equal(issue, "", label + " " + page.viewportSize().width + " " + issue)
+}
 async function widths(page, label) {
-  for (const width of [1440, 768, 375, 320]) {
+  for (const width of [1440, 1024, 768, 375, 320]) {
     await page.setViewportSize({ width, height: 860 })
-    const issue = await page.evaluate(async () => {
-      await document.fonts.ready
-      await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
-      if (document.documentElement.scrollWidth > innerWidth) {
-        return [...document.querySelectorAll("header *,main *")].filter(el => el.getBoundingClientRect().right > innerWidth + 1).slice(0,3).map(el=>el.outerHTML.slice(0,105)).join(" ") || "body overflow"
-      }
-      return ""
-    })
+    await checkShell(page, label)
     await page.screenshot({path:"tmp/qa-" + label + width + ".png", fullPage:width===375 || width===1440})
-    assert.equal(issue, "", label+" "+width+" "+issue)
   }
+}
+async function toggleSidebar(page) {
+  const original = page.viewportSize()
+  const sidebar = page.locator(".workspace-sidebar")
+  await page.setViewportSize({ width: 1024, height: 700 })
+  await checkShell(page, "expanded")
+  const expandedWidth = (await sidebar.boundingBox()).width
+  await button(sidebar, "Collapse sidebar").press("Enter")
+  await button(sidebar, "Expand sidebar").waitFor()
+  await checkShell(page, "collapsed")
+  const compactWidth = (await sidebar.boundingBox()).width
+  assert(compactWidth < expandedWidth)
+  await page.reload({ waitUntil: "networkidle" })
+  await button(sidebar, "Expand sidebar").waitFor()
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+  await checkShell(page, "collapsed after reload and scroll")
+  assert.equal((await sidebar.boundingBox()).width, compactWidth)
+  await button(sidebar, "Expand sidebar").press("Enter")
+  await button(sidebar, "Collapse sidebar").waitFor()
+  await checkShell(page, "expanded again")
+  assert.equal((await sidebar.boundingBox()).width, expandedWidth)
+  await page.evaluate(() => window.scrollTo(0, 0))
+  for (const width of [768, 375]) {
+    await page.setViewportSize({ width, height: 860 })
+    const trigger = button(page, "Open sidebar menu")
+    await trigger.press("Enter")
+    await button(dialog(page), "Close menu").waitFor()
+    await page.keyboard.press("Escape")
+    await dialog(page).waitFor({ state: "hidden" })
+    await page.waitForFunction(() => document.activeElement === document.querySelector("#workspace-menu button"))
+  }
+  await page.setViewportSize(original)
 }
 async function tools(page) {
   await button(head(page),"Search").press("Enter")
@@ -78,8 +125,22 @@ async function tools(page) {
 }
 try {
   const admin = await signIn("super.admin")
-  await widths(admin,"schools")
   const picker = admin.getByLabel("Choose school", {exact:true})
+  await button(head(admin), "Display settings").click()
+  await button(dialog(admin), "Extra large").click()
+  await admin.keyboard.press("Escape")
+  await dialog(admin).waitFor({ state: "hidden" })
+  await toggleSidebar(admin)
+  await admin.setViewportSize({ width: 1024, height: 860 })
+  await checkShell(admin, "large font school picker")
+  assert.equal(await admin.evaluate(() => getComputedStyle(document.documentElement).fontSize), "20px")
+  const bounds = await picker.boundingBox()
+  assert(bounds.width >= 100 && bounds.x + bounds.width <= (await head(admin).boundingBox()).x)
+  await button(head(admin), "Display settings").click()
+  await button(dialog(admin), "Regular").click()
+  await admin.keyboard.press("Escape")
+  await dialog(admin).waitFor({ state: "hidden" })
+  await widths(admin,"schools")
   await picker.selectOption(organizationId)
   await admin.locator("select[name=mode]").waitFor()
   await widths(admin,"chosen")
@@ -126,6 +187,7 @@ try {
   await page.reload({waitUntil:"networkidle"})
   assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).fontSize),"20px")
   await button(page,"일반 모드").waitFor()
+  await toggleSidebar(page)
   await widths(page,"korean")
   await page.getByRole("link",{name:"시험 보기",exact:true}).click()
   await page.waitForURL("**/student/tasks?kind=quizzes")
@@ -167,7 +229,7 @@ try {
   await widths(academic,"academic")
   for (const role of ["parent","instructor"]) await widths(await signIn(role),role)
   assert.deepEqual(errors,[])
-  console.log("All six roles checked at 320, 375, 768, 1440px.")
+  console.log("All six roles checked at 320, 375, 768, 1024, 1440px. Sidebar, drawer and large-font header passed.")
 } finally {
   await browser.close()
   if (staffId) await prisma.user.delete({where:{id:staffId}})

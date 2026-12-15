@@ -296,9 +296,30 @@
   outline: 2px solid #ffdfa8;
   outline-offset: 1px;
 }
-@media (min-width: 1024px) {
-  body:has(.workspace-sidebar) .site-footer { padding-left: calc(244px + 1.5rem); }
-  body:has(.workspace-sidebar[data-compact="true"]) .site-footer { padding-left: 6.5rem; }
+/* The sidebar, its spacer and the root chrome share one desktop width. */
+@media (min-width: 64rem) {
+  body { --workspace-header-height: max(68px, 4rem); }
+  body:has(.workspace-sidebar) { --workspace-rail: 244px; }
+  body:has(.workspace-sidebar[data-compact="true"]) { --workspace-rail: 5rem; }
+  .workspace-header, .site-footer { margin-inline-start: var(--workspace-rail, 0px); }
+  .workspace-sidebar .sidebar-heading {
+    min-height: var(--workspace-header-height);
+    padding-block: 0;
+  }
+  .workspace-sidebar .sidebar-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: #ad9c80 transparent;
+  }
+  .workspace-sidebar[data-compact="true"] :is(.sidebar-scroll, .sidebar-actions) { padding-inline: 8px; }
+}
+@media (min-width: 64rem) and (pointer: fine) {
+  .workspace-sidebar .workspace-link {
+    min-height: 38px;
+    padding-block: 6px;
+    gap: 10px;
+    font-size: 0.9375rem;
+  }
+  .workspace-sidebar .workspace-link svg { width: 18px; height: 18px; }
 }
 @media (max-height: 500px) {
   .workspace-drawer .sidebar-actions nav { display: grid; grid-template-columns: 1fr 1fr; }
@@ -310,6 +331,23 @@
 .sidebar-actions {
   background: var(--sidebar-footer);
   color: var(--sidebar-footer-foreground);
+}
+
+/* Keep each warning beside its count, even when the overview narrows. */
+@container overview (width < 36rem) {
+  .overview-issue { border-top-width: 1px; }
+}
+@container overview (width >= 36rem) {
+  .overview-issue:nth-child(odd) { padding-right: 1rem; }
+  .overview-issue:nth-child(even) { border-left-width: 1px; padding-left: 1rem; }
+}
+@container overview (width >= 56rem) {
+  .overview-issue:nth-child(2):nth-last-child(2) { padding-right: 1rem; }
+  .overview-issue:nth-child(3):last-child { border-left-width: 1px; padding-inline: 1rem 0; }
+}
+@container overview (width >= 72rem) {
+  .overview-issue:not(:last-child) { padding-right: 1rem; }
+  .overview-issue:not(:first-child) { border-left-width: 1px; padding-left: 1rem; }
 }
 
 /* Dashboard surfaces stay white; controls keep their semantic colors. */

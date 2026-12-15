@@ -3,7 +3,7 @@
 import Image from "next/image"
 import Link from "next/link"
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react"
-import { ArrowUpDown, ChevronDown, Search, Star } from "lucide-react"
+import { ArrowUpDown, ChevronDown, CircleAlert, CircleCheck, CircleMinus, Search, Star, TriangleAlert } from "lucide-react"
 
 import { HelpTooltip } from "@/components/help-tooltip"
 import { Button } from "@/components/ui/button"
@@ -15,11 +15,11 @@ import type { OverviewSchool } from "./overview-data"
 
 type Row = OverviewSchool & { rate: number | null; unconfirmed: number | null }
 
-const colors = {
-  ready: "bg-emerald-50 text-emerald-900",
-  review: "bg-amber-100 text-amber-950",
-  setup: "bg-orange-50 text-orange-900",
-  inactive: "bg-stone-100 text-stone-700",
+const statusStyles = {
+  ready: { Icon: CircleCheck, colors: "bg-[#E3F7ED] text-[#096045]" },
+  review: { Icon: TriangleAlert, colors: "bg-[#FFF1D6] text-[#914306]" },
+  setup: { Icon: CircleAlert, colors: "bg-[#FFEFEF] text-[#A5282C]" },
+  inactive: { Icon: CircleMinus, colors: "bg-[#F1F3F5] text-[#515967]" },
 }
 
 function names(ko: boolean) {
@@ -27,10 +27,32 @@ function names(ko: boolean) {
     { ready: "Ready", review: "Review", setup: "Setup needed", inactive: "Inactive" }
 }
 
-export function SchoolStatus({ school, ko }: { school: OverviewSchool; ko: boolean }) {
+function statusReason(school: OverviewSchool, ko: boolean) {
+  const { missingYears, missingTerms, missingInstructors, missingStudents } = school
+  if (!school.isActive) return
+  if (!school.classes) return ko ? "수업 없음" : "No classes"
+  if (!school.years) return ko ? "학년도 없음" : "No academic year"
+  if (missingYears) return ko ? `학기 없는 학년도 ${missingYears}개` :
+    `${missingYears} ${missingYears === 1 ? "year" : "years"} without terms`
+  if (missingTerms) return ko ? `학기 미지정 수업 ${missingTerms}개` :
+    `${missingTerms} ${missingTerms === 1 ? "class" : "classes"} without a term`
+  if (missingInstructors) return ko ? `교수 미지정 수업 ${missingInstructors}개` :
+    `${missingInstructors} ${missingInstructors === 1 ? "class needs" : "classes need"} an instructor`
+  if (missingStudents) return ko ? `수강생 없는 수업 ${missingStudents}개` :
+    `${missingStudents} empty ${missingStudents === 1 ? "class" : "classes"}`
+}
+
+export function SchoolStatus({ school, ko, showReason = false }: { school: OverviewSchool; ko: boolean; showReason?: boolean }) {
   const state = schoolStatus(school)
-  return <span className={`inline-flex w-fit items-center gap-1.5 rounded-md px-2 py-1 text-sm font-semibold ${colors[state]}`}>
-    <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-current" />{names(ko)[state]}
+  const { Icon, colors } = statusStyles[state]
+  const reason = showReason && statusReason(school, ko)
+  const badge = <span className={`inline-flex w-fit items-center gap-1.5 rounded-md px-2 py-1 text-sm font-semibold ${colors}`}>
+    <Icon aria-hidden className="size-4 shrink-0" />{names(ko)[state]}
+  </span>
+  if (!reason) return badge
+  return <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 @min-[36rem]:flex-col @min-[36rem]:items-start">
+    {badge}
+    <span className="text-[0.8125rem] leading-snug text-[#585F6A]">{reason}</span>
   </span>
 }
 
@@ -91,7 +113,7 @@ function Actions({ row, ko }: { row: Row; ko: boolean }) {
     ] : []),
     [links.settings, ko ? "학교 설정" : "School settings"],
   ]
-  return <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 max-sm:justify-start">
+  return <div className="flex min-w-0 flex-wrap items-center justify-start gap-2 @min-[36rem]:justify-end">
     {row.isActive && <Button asChild variant="outline" className="px-3 text-sm">
       <Link prefetch={false} href={canEnroll ? links.classes("enroll") : links.createClass}>
         {canEnroll ? ko ? "수강 등록" : "Enroll students" : ko ? "수업 개설" : "Create class"}
@@ -100,7 +122,7 @@ function Actions({ row, ko }: { row: Row; ko: boolean }) {
     </Button>}
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" className="px-3 text-sm">{ko ? "관리" : "Manage"}
+        <Button variant="ghost" className="px-3 text-sm text-[#495360] hover:bg-[#F7F8FA] aria-expanded:bg-[#F7F8FA]">{ko ? "관리" : "Manage"}
           <span className="sr-only"> {row.name}</span><ChevronDown aria-hidden />
         </Button>
       </DropdownMenuTrigger>
@@ -113,7 +135,7 @@ function Actions({ row, ko }: { row: Row; ko: boolean }) {
   </div>
 }
 
-const grid = "grid gap-x-2 gap-y-2 @min-[60rem]:grid-cols-[minmax(0,1fr)_6rem_5.5rem_4.5rem_6.5rem_15.5rem] @min-[75rem]:grid-cols-[minmax(0,1fr)_7rem_6.5rem_5.5rem_7.5rem_8.5rem_16rem] @min-[60rem]:items-center"
+const grid = "grid gap-2 @min-[60rem]:items-center @min-[60rem]:grid-cols-[minmax(0,1fr)_6rem_5.5rem_4.5rem_6.5rem_15.5rem] @min-[75rem]:grid-cols-[minmax(0,2.65fr)_minmax(7rem,1fr)_minmax(6rem,1fr)_minmax(5rem,0.8fr)_minmax(7.5rem,1.15fr)_minmax(9rem,1.25fr)_minmax(16rem,1.65fr)]"
 
 function DirectoryRow({ row, ko, favorite, toggle }: {
   row: Row; ko: boolean; favorite: boolean; toggle: () => void
@@ -126,7 +148,7 @@ function DirectoryRow({ row, ko, favorite, toggle }: {
     { title: ko ? "교수" : "Instructors", count: row.instructors, url: links.active("TEACHING") },
     { title: ko ? "수업" : "Classes", count: row.classes, url: links.classes() },
   ]
-  return <li className={`${grid} grid-cols-3 py-3 @min-[36rem]:grid-cols-4 @min-[60rem]:px-3 @min-[60rem]:py-2`}>
+  return <li className={`${grid} grid-cols-3 py-3 hover:bg-[#FBFCFD] focus-within:bg-[#FBFCFD] @min-[36rem]:grid-cols-4 @min-[60rem]:px-3 @min-[60rem]:py-2`}>
     <div className="col-span-full flex min-w-0 items-center gap-1 @min-[60rem]:col-span-1">
       <button type="button" aria-label={favoriteLabel} aria-pressed={favorite} title={favoriteLabel}
         className="grid size-11 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted" onClick={toggle}>
@@ -143,7 +165,7 @@ function DirectoryRow({ row, ko, favorite, toggle }: {
             <span className="min-w-0 [overflow-wrap:anywhere]">{row.name}</span>
           </button>
         </form>
-        <div className="hidden pl-12 @min-[60rem]:block @min-[75rem]:hidden"><SchoolStatus school={row} ko={ko} /></div>
+        <div className="hidden pl-12 @min-[60rem]:block @min-[75rem]:hidden"><SchoolStatus school={row} ko={ko} showReason /></div>
       </div>
     </div>
     {counts.map(item => <Link key={item.title} href={item.url} prefetch={false}
@@ -157,12 +179,14 @@ function DirectoryRow({ row, ko, favorite, toggle }: {
     </Link>)}
     <div className="col-span-2 flex min-w-0 flex-wrap items-center justify-start gap-x-2 tabular-nums @min-[36rem]:col-span-1 @min-[36rem]:flex-col @min-[36rem]:justify-center">
       <span className="text-sm text-muted-foreground @min-[60rem]:sr-only">{ko ? "오늘 출석률" : "Today"}</span>
-      <span className="font-semibold">{row.rate == null ? "—" : row.rate.toFixed(1) + "%"}</span>
-      {row.unconfirmed !== null && <span className={row.unconfirmed ? "text-sm text-amber-900" : "text-sm text-muted-foreground"}>
+      <span className={row.rate == null ? "font-semibold text-[#68717B]" : "font-semibold"}>{row.rate == null ? "—" : row.rate.toFixed(1) + "%"}</span>
+      {row.unconfirmed !== null && <span className={row.unconfirmed ? "text-sm text-[#914306]" : "text-sm text-muted-foreground"}>
         {ko ? `미확인 ${row.unconfirmed}` : `${row.unconfirmed} pending`}
       </span>}
     </div>
-    <div className="flex items-center justify-end @min-[36rem]:col-span-2 @min-[36rem]:justify-start @min-[60rem]:hidden @min-[75rem]:col-span-1 @min-[75rem]:flex"><SchoolStatus school={row} ko={ko} /></div>
+    <div className="col-span-full flex min-w-0 items-center @min-[36rem]:col-span-2 @min-[60rem]:hidden @min-[75rem]:col-span-1 @min-[75rem]:flex">
+      <SchoolStatus school={row} ko={ko} showReason />
+    </div>
     <div className="col-span-full @min-[36rem]:col-span-2 @min-[60rem]:col-span-1"><Actions row={row} ko={ko} /></div>
   </li>
 }
@@ -199,8 +223,8 @@ export function OverviewDirectory({ rows, userId, ko }: { rows: Row[]; userId: s
             "Students are active students at their home school. Enrolled learners include students from other schools, counted once per school. Attendance is for today in each school’s local time. A dash means no rate yet. Setup needed flags missing years, terms or classes. Review flags classes without a term, instructor or students."}
         </HelpTooltip>
       </h2>
-      <div role="search" className="flex min-w-0 flex-wrap gap-2 max-sm:w-full max-sm:[&>select]:flex-1">
-        <label className="relative min-w-0 flex-1 basis-56">
+      <div role="search" className="grid w-full min-w-0 grid-cols-1 gap-2 @min-[21rem]:grid-cols-[0.88fr_1.12fr] @min-[40rem]:w-auto @min-[40rem]:grid-cols-[minmax(14rem,1fr)_auto_auto]">
+        <label className="relative col-span-full min-w-0 @min-[40rem]:col-span-1">
           <Search aria-hidden className="absolute top-3 left-3 size-5 text-muted-foreground" />
           <Input type="search" className="min-h-11 pl-10" aria-label={searchLabel} placeholder={searchLabel}
             value={search} onChange={e => setSearch(e.target.value)} />
@@ -210,8 +234,8 @@ export function OverviewDirectory({ rows, userId, ko }: { rows: Row[]; userId: s
           {Object.entries(names(ko)).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           <option value="favorite">{ko ? "즐겨찾기" : "Favorites"}</option>
         </select>
-        <label className="flex min-w-0 flex-wrap items-center gap-1 max-sm:flex-1 max-sm:[&_select]:w-full">
-          <ArrowUpDown className="hidden size-4 text-muted-foreground sm:block" aria-hidden />
+        <label className="flex min-w-0 items-center gap-1 [&_select]:flex-1">
+          <ArrowUpDown className="hidden size-4 shrink-0 text-muted-foreground @min-[40rem]:block" aria-hidden />
           <select className={control} aria-label={ko ? "학교 정렬" : "Sort schools"} value={order} onChange={e => setOrder(e.target.value)}>
             <option value="name">{ko ? "즐겨찾기 · 이름순" : "Favorites & name"}</option>
             <option value="students">{ko ? "학생 많은 순" : "Most students"}</option>
@@ -224,7 +248,7 @@ export function OverviewDirectory({ rows, userId, ko }: { rows: Row[]; userId: s
     </div>
     {favorites.temporary && <p role="status">{ko ? "현재 창에서만 즐겨찾기가 유지됩니다." : "Favorites will only be kept while this page is open."}</p>}
     {visible.length ? <>
-      <div aria-hidden className={`${grid} hidden rounded-md bg-sidebar px-3 py-3 text-center text-sm font-semibold @min-[60rem]:grid`}>
+      <div aria-hidden className={`${grid} hidden rounded-md bg-[#F7F8FA] px-3 py-3 text-center text-sm font-semibold @min-[60rem]:grid`}>
         {columns.map((label, i) => <span key={label} className={!i ? "pl-12 text-left" : i === 5 ? "hidden text-left @min-[75rem]:block" : i === 6 ? "text-right" : ""}>{label}</span>)}
       </div>
       <ul className="divide-y border-b max-xl:border-t">{visible.map(row => <DirectoryRow key={row.id} row={row} ko={ko}

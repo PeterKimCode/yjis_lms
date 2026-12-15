@@ -53,8 +53,8 @@ export function WorkspaceTools({ userId, organizationId }: Props) {
     <Dialog open={open === "search" || open === "favorites"} onOpenChange={value => setOpen(value ? "search" : null)}>
       <DialogTrigger asChild>
         <Button type="button" size="icon" variant="ghost" aria-label={search} title={search}
-          className="size-10 shrink-0 sm:size-11 xl:w-auto xl:gap-2 xl:px-2">
-          <Search className="size-5" aria-hidden /><span className="hidden xl:inline">{ko ? "검색" : search}</span>
+          className="size-10 shrink-0 sm:size-11 @min-[62rem]/toolbar:w-auto @min-[62rem]/toolbar:gap-2 @min-[62rem]/toolbar:px-2">
+          <Search className="size-5" aria-hidden /><span className="hidden @min-[62rem]/toolbar:inline">{ko ? "검색" : search}</span>
         </Button>
       </DialogTrigger>
       <DialogContent className="gap-3 sm:max-w-xl" aria-describedby={undefined}>
@@ -66,8 +66,8 @@ export function WorkspaceTools({ userId, organizationId }: Props) {
     <Dialog open={open === "calendar"} onOpenChange={value => setOpen(value ? "calendar" : null)}>
       <DialogTrigger asChild>
         <Button type="button" size="icon" variant="ghost" aria-label={calendar} title={calendar}
-          className="size-10 shrink-0 sm:size-11 xl:w-auto xl:gap-2 xl:px-2">
-          <CalendarDays className="size-5" aria-hidden /><span className="hidden xl:inline">{calendar}</span>
+          className="size-10 shrink-0 sm:size-11 @min-[62rem]/toolbar:w-auto @min-[62rem]/toolbar:gap-2 @min-[62rem]/toolbar:px-2">
+          <CalendarDays className="size-5" aria-hidden /><span className="hidden @min-[62rem]/toolbar:inline">{calendar}</span>
         </Button>
       </DialogTrigger>
       <DialogContent className="gap-3 sm:max-w-2xl" aria-describedby={undefined}>

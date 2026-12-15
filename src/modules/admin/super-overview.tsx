@@ -33,7 +33,7 @@ function Headline({ school, ko }: { school?: OverviewSchool; ko: boolean }) {
       </div>
       {school && <SchoolStatus school={school} ko={ko} />}
     </div>
-    <div className="flex flex-wrap items-center gap-2 max-sm:grid max-sm:w-full max-sm:grid-cols-2 max-sm:[&_button]:w-full max-sm:[&_a]:px-2 max-sm:[&_a]:text-sm max-sm:[&_button]:text-sm max-sm:[&_svg]:hidden">
+    <div className="flex flex-wrap items-center gap-2 max-sm:grid max-sm:w-full max-sm:grid-cols-1 max-sm:@min-[17.5rem]/overview:grid-cols-2 max-sm:[&_button]:w-full max-sm:[&_a]:px-2 max-sm:[&_a]:text-sm max-sm:[&_button]:text-sm max-sm:[&_svg]:hidden">
       {school && <AllSchools ko={ko} />}
       {school?.isActive === false ? <Button asChild>
         <Link href={links.settings}>{ko ? "학교 설정" : "School settings"}</Link>
@@ -62,22 +62,24 @@ function Metrics({ schools, school, totals, ko }: {
     { Icon: school ? MapPin : School,
       label: school ? ko ? "캠퍼스" : "Campuses" : ko ? "학교" : "Schools",
       count: school ? school.campuses : schools.length, href: school ? links.campuses : "#schools",
+      tone: active ? "text-[#12634B]" : undefined,
       detail: ko ? `활성 ${number(active)}` : `${number(active)} active` },
     { Icon: GraduationCap, label: ko ? "소속 학생" : "Students", count: totals.students, href: links.active("STUDENT"),
-      detail: ko ? `실제 수강생 ${number(totals.enrolledStudents)}` : `${number(totals.enrolledStudents)} enrolled learners` },
+      detail: ko ? `실제 수강생 ${number(totals.enrolledStudents)}` : `${number(totals.enrolledStudents)} enrolled ${totals.enrolledStudents === 1 ? "learner" : "learners"}` },
     { Icon: Users, label: ko ? "교수" : "Instructors", count: totals.instructors, href: links.active("TEACHING"),
       detail: ko ? "담임 포함" : "Incl. homeroom teachers" },
     { Icon: BookOpen, label: ko ? "전체 수업" : "Classes", count: totals.classes, href: links.classes(),
+      tone: totals.currentClasses ? "text-[#1D4ED8]" : undefined,
       detail: ko ? `진행 중 ${number(totals.currentClasses)}` : `${number(totals.currentClasses)} in progress` },
   ]
-  return <div className="grid grid-cols-2 gap-y-4 border-y py-4 tabular-nums md:grid-cols-4">
-    {metrics.map(({ Icon, label, count, href, detail }) => <Link key={label} href={href}
-      className="group grid min-w-0 content-start gap-1 px-3 even:border-l hover:bg-muted/40 sm:px-5 md:not-first:border-l">
-      <span className="flex items-center gap-2 text-sm font-semibold group-hover:underline">
-        <Icon className="size-4 shrink-0 text-primary" aria-hidden />{label}
+  return <div className="grid grid-cols-2 gap-y-4 rounded-lg bg-[#F7F8FA] py-4 tabular-nums @min-[45rem]/overview:grid-cols-4">
+    {metrics.map(({ Icon, label, count, href, detail, tone }) => <Link key={label} href={href}
+      className="group grid min-w-0 content-start gap-1 px-3 even:border-l @min-[36rem]/overview:px-5 @min-[45rem]/overview:not-first:border-l">
+      <span className="flex items-center gap-2 text-sm font-semibold group-hover:underline @min-[21rem]/overview:text-base">
+        <Icon className="size-[1.125rem] shrink-0 text-primary" aria-hidden />{label}
       </span>
       <strong className="text-3xl font-semibold">{number(count)}</strong>
-      <span className="text-sm text-muted-foreground">{detail}</span>
+      <span className={`text-sm ${tone ?? "text-muted-foreground"}`}>{detail}</span>
     </Link>)}
   </div>
 }
@@ -100,9 +102,14 @@ function Reviews({ totals, ko, id, legacy }: {
     { label: ko ? "교수 미지정 수업" : "Classes without an instructor", count: totals.missingInstructors, href: links.classes("unassigned") },
     { label: ko ? "수강생 없는 수업" : "Classes without students", count: totals.missingStudents, href: links.classes("empty") },
   ].filter(item => item.count)
-  const action = "inline-flex min-h-11 items-center gap-2 rounded-md px-3 text-left text-sm font-medium hover:bg-white hover:underline"
+  const action = "inline-flex min-h-11 items-center gap-2 rounded-md px-3 text-left text-sm font-medium hover:bg-white hover:underline @max-[36rem]/overview:w-full @max-[36rem]/overview:justify-between @max-[36rem]/overview:px-0"
+  const allClear = <p className="flex items-center gap-1.5 text-sm font-medium text-[#12634B]">
+    <CheckCircle2 className="size-4 shrink-0" aria-hidden />{ko ? "대기 중인 요청이 없습니다." : "No pending reviews."}
+  </p>
+  const columns = issues.length === 4 ? "@min-[72rem]/overview:grid-cols-4"
+    : issues.length === 3 ? "@min-[56rem]/overview:grid-cols-3" : ""
   return <div className="space-y-3">
-    {requests.length ? <section className="flex flex-wrap items-center gap-x-3 rounded-lg bg-sidebar px-4 py-2">
+    {requests.length ? <section className="flex flex-wrap items-center gap-x-3 rounded-lg bg-[#F7F8FA] px-3 py-2 @max-[36rem]/overview:[&_form]:w-full sm:px-4">
       <h2 className="flex items-center gap-2 font-semibold"><ClipboardList className="size-5" aria-hidden />
         {ko ? "처리 대기" : "Pending reviews"}</h2>
       {requests.map(({ href, count, label, needsFilter }) => {
@@ -113,15 +120,19 @@ function Reviews({ totals, ko, id, legacy }: {
           <button className={action}>{content}</button>
         </form> : <Link key={href} href={href} className={action}>{content}</Link>
       })}
-    </section> : <p className="flex items-center gap-2 text-sm font-medium text-emerald-900">
-      <CheckCircle2 className="size-4" aria-hidden />{ko ? "대기 중인 요청이 없습니다." : "No pending reviews."}
-    </p>}
-    {!!issues.length && <section className="flex flex-wrap items-center gap-x-3 rounded-lg border-l-4 border-[#E9B97A] bg-amber-50 px-4 py-2 text-amber-950">
-      <h2 className="flex items-center gap-2 font-semibold"><TriangleAlert aria-hidden className="size-5" />
-        {ko ? "확인 필요" : "Needs attention"}</h2>
-      {issues.map(item => <Link key={item.href} href={item.href} className={action}>
-        {item.label}<strong className="tabular-nums text-primary">{number(item.count)}</strong>
-      </Link>)}
+    </section> : !issues.length && allClear}
+    {!!issues.length && <section className={`space-y-2 rounded-lg border border-[#EFDBB7] bg-[#FFFBF2] px-3 py-2.5 sm:px-4 ${issues.length === 1 && requests.length ? "@min-[36rem]/overview:flex @min-[36rem]/overview:items-center @min-[36rem]/overview:gap-6 @min-[36rem]/overview:space-y-0" : ""}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 font-semibold text-[#783B0B]"><TriangleAlert aria-hidden className="size-5" />
+          {ko ? "확인 필요" : "Needs attention"}</h2>
+        {!requests.length && allClear}
+      </div>
+      <div className={`grid gap-y-1 ${issues.length > 1 ? "@min-[36rem]/overview:grid-cols-2" : "max-w-sm"} ${columns}`}>
+        {issues.map(item => <Link key={item.href} href={item.href}
+          className="overview-issue flex min-h-11 items-center justify-between gap-2 border-[#EFDBB7] text-left text-sm font-medium text-[#523914] hover:underline @min-[36rem]/overview:text-[0.9375rem]">
+          {item.label}<strong className="rounded-md bg-[#FFEDCD] px-2 py-0.5 text-base font-semibold text-[#863900] tabular-nums">{number(item.count)}</strong>
+        </Link>)}
+      </div>
     </section>}
   </div>
 }
@@ -212,7 +223,7 @@ export async function SuperOverview({ userId, ko, params }: {
   </div>
   const attendance = await getOverviewAttendance(schools.map(row => row.id))
   const chart = <OverviewAttendance data={attendance} schoolId={id} ko={ko} />
-  return <div className="mx-auto w-full max-w-[1600px] min-w-0 space-y-6 [overflow-wrap:anywhere]">
+  return <div className="@container/overview mx-auto w-full max-w-[2048px] min-w-0 space-y-6 text-[#2F3A3F] [overflow-wrap:anywhere]">
     <ScopeFocus id={id} />
     <Headline school={school} ko={ko} />
     <Metrics schools={schools} school={school} totals={totals} ko={ko} />
