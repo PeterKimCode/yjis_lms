@@ -35,13 +35,14 @@ export const pendingEnrollment = "Application pending. Review it in Enrollment r
 
 type StatusChange = {
   enrollmentId?: string
+  enrolledAt: Date
   studentId: string
   classSectionId: string
   status: EnrollmentStatus
 }
 
-// An external enrollment can be closed by the admitting school's reviewer.
-// Starting or reopening it always requires the student's normal application.
+// School reviewers can only close approved applications. A Super Admin can
+// also close direct grants. Neither may start or reopen a grant via status edits.
 export function externalStatusFilter(
   assignments: AdminScopeAssignment[],
   section: SectionScope,
@@ -59,8 +60,8 @@ export function externalStatusFilter(
     classSection: {
       organizationId: section.organizationId,
       campusId: section.campusId,
-      enrollmentRequests: {
-        some: { studentId: change.studentId, status: "APPROVED", reviewedAt: { not: null } },
+      enrollmentRequests: assignments.some(a => a.role === "SUPER_ADMIN") ? undefined : {
+        some: { studentId: change.studentId, status: "APPROVED", reviewedAt: { gte: change.enrolledAt } },
       },
     },
     student: {

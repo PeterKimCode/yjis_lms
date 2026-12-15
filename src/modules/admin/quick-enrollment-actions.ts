@@ -11,6 +11,7 @@ import { getGradeLevelWhereForAdmin, getHomeroomWhereForAdmin, isSuperAdmin, req
 import { reserveLoginId } from "./login-availability"
 import { getSelectableUserRoles } from "./role-options"
 import { canAccessAdminScope } from "./scope-rules"
+import { campusSearch, enrollReviewedStudent, EnrollmentError } from "./campus-enrollment"
 import {
   availableStudentWhere,
   getQuickClassWhere,
@@ -18,7 +19,7 @@ import {
   hasQuickInstructor,
   quickInstructors,
 } from "./quick-enrollment-data"
-import type { QuickEnrollmentFilters, QuickEnrollmentResult } from "./quick-enrollment-types"
+import type { CampusSearch, QuickEnrollmentFilters, QuickEnrollmentResult } from "./quick-enrollment-types"
 
 type Admin = Awaited<ReturnType<typeof requireAnyRole>>
 type Section = { id: string; organizationId: string; campusId: string | null }
@@ -54,12 +55,6 @@ const accountSchema = z.object({
     .refine(password => Buffer.byteLength(password, "utf8") <= 72, "Use a shorter password (up to 72 bytes)."),
 })
 
-class EnrollmentError extends Error {
-  constructor(message: string, readonly field?: string) {
-    super(message)
-  }
-}
-
 export async function loadQuickRoster(sectionId: string, filters: QuickEnrollmentFilters = {}) {
   const parsed = rosterSchema.safeParse({ sectionId, filters })
   if (!parsed.success) return null
@@ -75,7 +70,7 @@ async function lockClass(tx: Tx, admin: Admin, sectionId: string, seatsNeeded: n
   await tx.$queryRaw`SELECT "id" FROM "ClassSection" WHERE "id" = ${sectionId} FOR UPDATE`
   const section = await tx.classSection.findFirst({
     where: { id: sectionId, ...getQuickClassWhere(admin) },
-    select: { id: true, organizationId: true, campusId: true, capacity: true, instructors: quickInstructors },
+    select: { id: true, name: true, organizationId: true, campusId: true, capacity: true, instructors: quickInstructors },
   })
   if (!section || !hasQuickInstructor(section)) {
     throw new EnrollmentError("This class is no longer available. Refresh Classes.", "sectionId")
@@ -107,7 +102,7 @@ async function enroll(tx: Tx, admin: Admin, section: Section, studentIds: string
 }
 
 function refresh() {
-  for (const path of ["/admin", "/student", "/instructor", "/parent"]) revalidatePath(path, "layout")
+  for (const path of ["/admin", "/student", "/instructor", "/parent", "/notifications"]) revalidatePath(path, "layout")
 }
 
 function failed(error: unknown): QuickEnrollmentResult {
@@ -120,6 +115,45 @@ function failed(error: unknown): QuickEnrollmentResult {
     code: error instanceof Prisma.PrismaClientKnownRequestError ? error.code : undefined,
   })
   return { ok: false, message: "Could not save. Refresh the list and try again." }
+}
+
+const reviewTarget = z.object({ id, organizationId: id, campusId: id.nullable() })
+const reviewDecision = z.object({
+  sectionId: id, studentId: id, version: z.string().length(64),
+  decision: z.enum(["CHANGE_CAMPUS", "CLASS_ONLY"]),
+  gradeId: id.optional(), roomId: id.optional(),
+})
+
+// Separate entry points: ordinary enrollment must never opt into a scope change.
+export async function findOtherStudents(target: Section, query: string): Promise<CampusSearch> {
+  const admin = await requireAnyRole(["SUPER_ADMIN"])
+  const parsed = z.object({ target: reviewTarget, query: z.string().trim().max(200) }).safeParse({ target, query })
+  const empty = { students: [], grades: [], rooms: [], more: false }
+  if (!parsed.success) return { ...empty, error: "Check the class and search again." }
+  const section = await getPrismaClient().classSection.findFirst({
+    where: { ...parsed.data.target, ...getQuickClassWhere(admin) },
+    select: { id: true, name: true, organizationId: true, campusId: true, instructors: quickInstructors },
+  })
+  if (!section || !hasQuickInstructor(section)) {
+    return { ...empty, error: "Check that the class is open and has an active instructor, then refresh Classes." }
+  }
+  return campusSearch(section, parsed.data.query)
+}
+
+export async function confirmOtherStudent(input: z.input<typeof reviewDecision>): Promise<QuickEnrollmentResult> {
+  const admin = await requireAnyRole(["SUPER_ADMIN"])
+  const parsed = reviewDecision.safeParse(input)
+  if (!parsed.success) return { ok: false, message: "Select the student and review the details again." }
+  try {
+    const message = await getPrismaClient().$transaction(async tx => {
+      const section = await lockClass(tx, admin, parsed.data.sectionId, 1)
+      return enrollReviewedStudent(tx, admin.id, section, parsed.data)
+    })
+    refresh()
+    return { ok: true, count: 1, message }
+  } catch (error) {
+    return failed(error)
+  }
 }
 
 export async function enrollQuickStudents(input: z.input<typeof enrollmentSchema>): Promise<QuickEnrollmentResult> {

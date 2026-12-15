@@ -21,6 +21,7 @@ assert.equal(userListQuery({ q: ["first", "last"], sort: "  " }).size, 0)
 const scope = { organizationId: "school", campusId: "campus" }
 const reviewer = { ...scope, role: UserRole.SCHOOL_ADMIN }
 const change = {
+  enrolledAt: new Date("2026-12-01T00:00:00Z"),
   classSectionId: "class", enrollmentId: "record", studentId: "student", status: "WITHDRAWN" as const,
 }
 const now = new Date("2026-12-13T00:00:00Z")
@@ -57,7 +58,8 @@ for (const admin of [reviewer, { ...reviewer, campusId: null }, { ...reviewer, r
   assert.equal(where.student.roleAssignments.some.role, "STUDENT")
   assert.deepEqual(where.classSection, {
     ...scope,
-    enrollmentRequests: { some: { studentId: change.studentId, status: "APPROVED", reviewedAt: { not: null } } },
+    enrollmentRequests: admin.role === UserRole.SUPER_ADMIN ? undefined :
+      { some: { studentId: change.studentId, status: "APPROVED", reviewedAt: { gte: change.enrolledAt } } },
   })
 }
 console.log("Admin list navigation and external enrollment scope checks passed.")

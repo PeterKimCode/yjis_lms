@@ -213,6 +213,7 @@ export async function getQuickEnrollment(
   }) : await db.user.findMany({ ...rows, select: fields })
   const byId = new Map(accounts.map(student => [student.id, student]))
   return {
+    canReviewOtherStudents: isSuperAdmin(admin),
     section: toQuickClass(section), page, pageSize, total,
     students: (members ?? accounts).map(({ id, name }) => {
       const account = byId.get(id)

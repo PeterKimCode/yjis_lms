@@ -20,10 +20,11 @@ import {
   getUserWhereForAdmin,
   requireAdmin,
 } from "@/modules/admin/access"
-import { adminRoles, hasSuperAdminRole } from "@/modules/admin/scope-rules"
+import { adminRoles, canAccessAdminScope, hasSuperAdminRole } from "@/modules/admin/scope-rules"
 import { directEnrollmentIssue, enrollmentIdentity, externalStatusFilter, pendingEnrollment } from "@/modules/admin/enrollment-update"
 import { availableStudentWhere } from "@/modules/admin/quick-enrollment-data"
 import { rosterNavigation } from "@/modules/admin/quick-roster-shared"
+import { canReview } from "@/modules/catalog/rules"
 import { reserveLoginId } from "@/modules/admin/login-availability"
 import { isSelectableUserRole } from "@/modules/admin/role-options"
 import type { AdminFormState } from "@/modules/admin/form-state"
@@ -1859,8 +1860,12 @@ export async function updateEnrollment(formData: FormData) {
       where: { id: data.studentId, ...getUserWhereForAdmin(admin) },
       select: enrollmentIdentity,
     })
+    const existing = await tx.enrollment.findUnique({
+      where: { classSectionId_studentId: { classSectionId: sectionId, studentId: data.studentId } },
+      select: { id: true, status: true, organizationId: true, enrolledAt: true },
+    })
     if (!student || student.organizationId !== classSection.organizationId) {
-      const where = externalStatusFilter(admin.roleAssignments, classSection, data)
+      const where = existing && externalStatusFilter(admin.roleAssignments, classSection, { ...data, enrolledAt: existing.enrolledAt })
       if (where) {
         const changed = await tx.enrollment.updateMany({ where, data: { status: data.status, ...statusDates } })
         return changed.count === 1 ? null : stale
@@ -1868,12 +1873,12 @@ export async function updateEnrollment(formData: FormData) {
       return student ? directEnrollmentIssue(student, classSection) :
         "Student unavailable for this school or campus. Check Users or review Enrollment requests."
     }
-    const issue = directEnrollmentIssue(student, classSection)
+    // A campus correction never rewrites old enrollments. A Super Admin may
+    // still close one, but reopening always requires current eligibility.
+    const closing = hasSuperAdminRole(admin.roleAssignments) && data.enrollmentId === existing?.id &&
+      existing?.status === "ENROLLED" && data.status !== "ENROLLED"
+    const issue = directEnrollmentIssue(student, closing ? { ...classSection, campusId: null } : classSection)
     if (issue) return issue
-    const existing = await tx.enrollment.findUnique({
-      where: { classSectionId_studentId: { classSectionId: sectionId, studentId: student.id } },
-      select: { id: true, status: true, organizationId: true },
-    })
     if (!data.enrollmentId && existing) return "This student already has a record. Check Enrolled students and update the existing status."
     if (data.enrollmentId && (!existing || existing.id !== data.enrollmentId ||
       existing.organizationId !== classSection.organizationId)) return stale
@@ -1934,12 +1939,13 @@ const removeEnrollmentSchema = z.object({
 })
 
 export async function removeEnrollment(formData: FormData) {
-  await requireAdmin()
+  const admin = await requireAdmin()
   const data = removeEnrollmentSchema.parse(readForm(formData))
   const prisma = getPrismaClient()
   const enrollment = await prisma.enrollment.findUniqueOrThrow({
     where: { id: data.enrollmentId },
     include: {
+      student: { select: { organizationId: true, studentProfile: { select: { organizationId: true, campusId: true } } } },
       classSection: {
         select: { organizationId: true, campusId: true },
       },
@@ -1947,10 +1953,24 @@ export async function removeEnrollment(formData: FormData) {
   })
 
   await assertAdminScope(enrollment.classSection)
+  const home = enrollment.student.studentProfile
+  if (enrollment.student.organizationId === enrollment.classSection.organizationId && home &&
+    !canAccessAdminScope(admin.roleAssignments, home)) {
+    redirectWithAdminError(`/admin/classes/${enrollment.classSectionId}`, "This student is outside your campus.")
+  }
+  if (enrollment.student.organizationId !== enrollment.classSection.organizationId &&
+    !hasSuperAdminRole(admin.roleAssignments) &&
+    (!canReview(admin.roleAssignments, enrollment.classSection) ||
+      !await prisma.enrollmentRequest.count({ where: {
+        classSectionId: enrollment.classSectionId, studentId: enrollment.studentId,
+        status: "APPROVED", reviewedAt: { gte: enrollment.enrolledAt },
+      } }))) {
+    redirectWithAdminError(`/admin/classes/${enrollment.classSectionId}`, "Only a Super Admin can remove this direct enrollment.")
+  }
   await prisma.enrollment.delete({ where: { id: enrollment.id } })
   await writeAuditLog({
     action: "class_section.student.remove",
-    actorUserId: (await requireAdmin()).id,
+    actorUserId: admin.id,
     campusId: enrollment.classSection.campusId,
     entityId: enrollment.classSectionId,
     entityType: "ClassSection",

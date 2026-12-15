@@ -15,6 +15,7 @@ import {
 import { ClassSectionClientForm } from "@/modules/admin/class-section-form"
 import { ConfirmRemoval } from "@/modules/admin/delete-button"
 import { SearchableSelect } from "@/modules/admin/searchable-select"
+import { CampusEnrollmentDialog } from "@/modules/admin/campus-enrollment-dialog"
 import {
   AdminSelect,
   DataTable,
@@ -191,22 +192,23 @@ export function EnrollmentManagement({
           minWidth="min-w-[860px]"
           rows={section.enrollments.map((enrollment) => {
             const external = enrollment.student.organizationId !== section.organizationId
-            const canUpdate = !external || (
-              enrollment.status === EnrollmentStatus.ENROLLED &&
-              canReview(data.user.roleAssignments, section)
-            )
+            const home = enrollment.student.studentProfile
+            const hideHomeDetails = !data.isSuperAdmin && (external || (home && !canAccessAdminScope(data.user.roleAssignments, home)))
+            const canManage = !hideHomeDetails || (external && canReview(data.user.roleAssignments, section) &&
+              section.enrollmentRequests.some(item => item.studentId === enrollment.studentId && item.reviewedAt && item.reviewedAt >= enrollment.enrolledAt))
+            const canUpdate = canManage && (!external || enrollment.status === EnrollmentStatus.ENROLLED)
             return (
               <TableRow key={enrollment.id}>
                 <TableCell className="font-medium">
                   {enrollment.student.name}
                 </TableCell>
-                <TableCell>{enrollment.student.email ?? "-"}</TableCell>
+                <TableCell>{hideHomeDetails ? (external ? "External student" : "Other campus") : enrollment.student.email ?? "-"}</TableCell>
                 <TableCell>
-                  {enrollment.student.studentProfile?.currentGradeLevel?.name ??
+                  {hideHomeDetails ? "-" : enrollment.student.studentProfile?.currentGradeLevel?.name ??
                     "-"}
                 </TableCell>
                 <TableCell>
-                  {enrollment.student.studentProfile?.homeroom?.name ?? "-"}
+                  {hideHomeDetails ? "-" : enrollment.student.studentProfile?.homeroom?.name ?? "-"}
                 </TableCell>
                 <TableCell>
                   {canUpdate ? <form action={saveEnrollment} className="flex flex-wrap gap-2">
@@ -241,7 +243,7 @@ export function EnrollmentManagement({
                   </form> : <span>{enrollment.status}</span>}
                 </TableCell>
                 <TableCell>
-                  <ConfirmRemoval
+                  {canManage && <ConfirmRemoval
                     action={removeEnrollment}
                     fields={{ enrollmentId: enrollment.id }}
                     label="Remove record"
@@ -252,7 +254,7 @@ export function EnrollmentManagement({
                       : "This permanently removes the enrollment record, including its status."}
                     confirmLabel="Delete enrollment record"
                     pendingLabel="Removing..."
-                  />
+                  />}
                 </TableCell>
               </TableRow>
             )
@@ -262,13 +264,21 @@ export function EnrollmentManagement({
       <div className="space-y-4">
         <FormCard title="Enroll student" help={
           <HelpTooltip label="Student eligibility">
-            Missing a student? Check their school and campus under Users → Account details.
+            {data.isSuperAdmin ? "To review a campus change or visiting student, choose Other campuses & schools. " :
+              "Check the school and campus. Ask a Super Admin to review students outside this list. "}
             Use the existing enrollment to change status, or Enrollment requests for a pending application.
           </HelpTooltip>
         }>
           <p className="mb-3 text-sm text-muted-foreground [overflow-wrap:anywhere]">
             {section.organization.name} · {section.campus?.name ?? "All campuses"}
           </p>
+          {data.isSuperAdmin && <div className="mb-3">
+            <CampusEnrollmentDialog section={{
+              id: section.id, name: section.name, organizationId: section.organizationId,
+              organizationName: section.organization.name, campusId: section.campusId,
+              campusName: section.campus?.name ?? "Organization-wide",
+            }} />
+          </div>}
           {studentOptions.length ? <form action={saveEnrollment} className="grid gap-3">
             {listFilters}
             <input name="classSectionId" type="hidden" value={section.id} />
@@ -294,7 +304,7 @@ export function EnrollmentManagement({
               </select>
             </label>
             <SubmitButton label="Enroll" />
-          </form> : <p className="text-sm">No available students. Check the student’s school and campus in Users, existing records above, or pending enrollment requests.</p>}
+          </form> : <p className="text-sm">No available students. Check existing records or pending enrollment requests.</p>}
         </FormCard>
         <FormCard title="Bulk enroll homeroom">
           {data.homeroomOptions.length ? <form action={enrollHomeroomInClassSection} className="grid gap-3">

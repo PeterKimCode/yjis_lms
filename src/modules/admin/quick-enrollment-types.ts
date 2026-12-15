@@ -35,10 +35,29 @@ export type QuickEnrollmentFilters = {
 
 export type QuickEnrollmentData = {
   section: QuickClass
+  canReviewOtherStudents: boolean
   students: QuickStudent[]
   page: number
   pageSize: number
   total: number
+}
+
+export type CampusCandidate = QuickStudent & {
+  school: string
+  campus: string
+  external: boolean
+  version: string
+  gradeToReplace?: string
+  roomToReplace?: string
+  retainedGradeId?: string
+}
+
+export type CampusSearch = {
+  students: CampusCandidate[]
+  more: boolean
+  grades: { id: string; name: string }[]
+  rooms: { id: string; name: string; gradeId: string | null }[]
+  error?: string
 }
 
 type PlacementOption = {

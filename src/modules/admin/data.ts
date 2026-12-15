@@ -134,6 +134,10 @@ export async function getAcademicSetupOptions(forClassId?: string) {
           organization: true,
           course: true,
           term: true,
+          enrollmentRequests: {
+            where: { classSectionId: forClassId ?? "", status: "APPROVED", reviewedAt: { not: null } },
+            select: { studentId: true, reviewedAt: true },
+          },
           instructors: {
             include: {
               instructor: true,

@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
+import { CampusEnrollmentDialog } from "./campus-enrollment-dialog"
 import { enrollQuickStudents, loadQuickRoster } from "./quick-enrollment-actions"
 import type { QuickEnrollmentData, QuickStudent } from "./quick-enrollment-types"
 import { RosterContext, RosterHeading, rosterPath, type rosterNavigation } from "./quick-roster-shared"
@@ -112,7 +113,7 @@ export function QuickRoster({ initialData, initialTab, navigation }: {
           </button>
         ))}
       </div>
-      <div className="mb-4 flex flex-col gap-3 sm:flex-row">
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
         <label className="relative min-w-0 flex-1">
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <Input id="finder" aria-label="Search by student name, login ID or student number"
@@ -120,6 +121,12 @@ export function QuickRoster({ initialData, initialTab, navigation }: {
             value={query} onChange={event => load(tab, event.target.value, 1, 300)}
             className="h-[46px] pl-10 md:text-base" />
         </label>
+        {available && seats > 0 && data.canReviewOtherStudents &&
+          <CampusEnrollmentDialog section={section} initialQuery={query} onEnrolled={text => {
+            setMessage(text)
+            load("available", query, page)
+            requestAnimationFrame(() => status.current?.focus())
+          }} />}
         {available && seats > 0 && (
           <Button asChild variant="outline">
             <Link href={`${rosterPath(section.id)}/new${navigation.query}`}
@@ -137,7 +144,8 @@ export function QuickRoster({ initialData, initialTab, navigation }: {
         <p className="py-5 text-muted-foreground" role="status">Loading students…</p>
       ) : !students.length ? (
         <p className="py-5 text-muted-foreground" role="status">
-          {query ? "No matching students. Try another name or ID." : available ? "No eligible students found." : "No students enrolled yet."}
+          {query ? "No matching students." : available ? "No eligible students found." : "No students enrolled yet."}
+          {available && data.canReviewOtherStudents && seats > 0 && " Use Other campuses & schools to check a different campus or school."}
           {available && <> Check pending applications in <Link className="text-primary underline" href="/admin/enrollment-requests">Enrollment requests</Link>.</>}
         </p>
       ) : (
