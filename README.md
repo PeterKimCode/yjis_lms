@@ -11,7 +11,8 @@
 
 - **Super Admin**은 **Classes → Create class**에서 학과·과목·학기·담당 교수를 한 번에 지정합니다. 기존 과목을 다시 쓸 수 있습니다.
 - **School Admin**은 **Classes**에서 교수나 과목을 찾아 **Enroll students**로 여러 학생을 등록합니다. 계정이 없는 학생은 이 화면에서 **New student → Create & enroll**을 누릅니다. 계정만 만들 때는 **Users → New student**를 사용합니다.
-- 두 관리자 역할의 **Courses**와 **Class Sections** 상세 관리 링크는 **Classes** 목록 아래에 있습니다. 학사 직원은 기존 메뉴를 사용합니다.
+- 관리자와 학사 직원은 **Classes → Manage**에서 교수 배정, 학기·정원, 모집 설정과 학생 명단을 관리합니다. **Subject settings**에서 과목명과 학점을 수정합니다. 역할과 캠퍼스에 따라 가능한 작업은 달라집니다.
+- 미개설 과목은 **Not yet offered**, 교수 배정이 필요한 수업은 **Instructor needed**, 종료된 수업은 **Ended**로 찾습니다. 기존 과목이나 분반의 즐겨찾기는 Classes로 연결됩니다.
 
 ## 쉬운 한국어 PDF 매뉴얼
 
@@ -196,7 +197,7 @@ npx tsx scripts/generate-manual-pdfs.ts
 
 - 로그인 화면은 활성 조직의 로고·이름과 공개 공지를 표시합니다. 학교 탭을 누르면 해당 학교 공지 목록을 보고, 제목을 누르면 본문을 엽니다. 로그인 화면의 공통 헤더는 표시하지 않습니다. 공지는 School Admin/Super Admin의 `Login notices` 조직별 탭·게시판에서 제목·본문·공개 토글로 관리합니다. 저장한 공지는 예약 기간 없이 공개 여부에 따라 표시합니다. Super Admin은 조직별 `Show organization on login page` 토글로 학교 탭·로고·공개 공지의 표시 여부를 즉시 저장합니다. School Admin은 이 설정을 변경할 수 없습니다. 숨긴 조직의 기존 계정 로그인과 수업 이용은 유지됩니다. 내부 게시판은 공개되지 않습니다.
 - 학생은 `Browse classes`에서 Organization·수업명·신청 상태로 찾고 `Apply for class`로 신청합니다. 승인 전에는 소개만 보이며, 강의·자료·과제·시험은 열리지 않습니다.
-- 학교 관리자는 `Classes → Class Sections → 수업 → Student recruitment`에서 소개와 모집 공개를 저장합니다. 기존 수업의 모집은 기본 비공개입니다. 종료·비활성 조직 수업에는 새로 신청할 수 없습니다.
+- 학교 관리자는 `Classes → Manage → Student recruitment`에서 소개와 모집 공개를 저장합니다. 기존 수업의 모집은 기본 비공개입니다. 종료·비활성 조직 수업에는 새로 신청할 수 없습니다.
 - `Enrollment requests`에서 수업 소속 School Admin 또는 Super Admin이 승인·거절합니다. 캠퍼스 범위를 검사하고, 거절 시 사유가 필요합니다. Academic Staff와 교수에게는 승인 권한을 추가하지 않습니다.
 - 승인 후 학생의 `Classes`에서 수강합니다. 학생의 원래 학교·학적·역할은 유지하며, 대상 학교에 전체 학생 기록을 열어주지 않습니다. 정원은 동시 승인에서도 검사합니다. 대기 취소와 거절 후 재신청이 가능하고 결과는 앱 알림으로 전달합니다.
 - 모든 역할의 사이드바에서 조직 정보와 Messages·Notifications·Logout·Help & Contact를 고정하고 가운데 메뉴만 스크롤합니다. Help는 팝업이며 접힌 상태에서도 공통 아이콘을 사용할 수 있습니다.

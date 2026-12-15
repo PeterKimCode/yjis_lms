@@ -53,13 +53,13 @@ export async function createQuickClass(_previous: { message: string }, form: For
       const courses = options.courses.filter(c => normalized(c.title) === normalized(title))
       const course = courses.find(c => c.id === courseId)
       if (!course && (courseId || courses.length)) {
-        return { message: "The course list changed. Refresh the options and select the course again." }
+        return { message: "The subject list changed. Refresh the options and select the subject again." }
       }
       const departments = options.departments.filter(d => normalized(d.name) === normalized(department))
       const existing = departments.find(d => d.id === departmentId)
       if ((course && ((course.departmentId ?? "") !== departmentId || (!course.departmentId && department))) ||
           (!existing && (departmentId || departments.length))) {
-        return { message: "The department changed. Refresh the options and check the course." }
+        return { message: "The department changed. Refresh the options and check the subject." }
       }
       const sections = sectionOptions(options.sections, courseId, termId, instructorId, sectionCode)
       if (sections.duplicate || (sections.assigned && additional !== "yes")) {
@@ -101,7 +101,7 @@ export async function createQuickClass(_previous: { message: string }, form: For
     console.error("Class creation failed", { organizationId, campusId, type: error instanceof Error ? error.name : "unknown" })
     return { message: "Could not save the class. Your entries are still here. Refresh the options and try again." }
   }
-  for (const path of ["/admin", "/admin/classes", "/admin/courses", "/admin/departments", "/admin/class-sections"]) {
+  for (const path of ["/admin", "/admin/classes", "/admin/departments"]) {
     revalidatePath(path)
   }
   revalidatePath("/instructor", "layout")

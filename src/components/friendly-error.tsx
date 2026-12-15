@@ -16,8 +16,9 @@ export function FriendlyError({
 }) {
   const router = useRouter()
   function goBackSafely() {
-    if (window.location.pathname.startsWith("/admin/class-sections")) {
-      router.push("/admin/class-sections")
+    const { pathname } = window.location
+    if (pathname.startsWith("/admin/classes/") || /^\/admin\/(courses|class-sections)(\/|$)/.test(pathname)) {
+      router.push("/admin/classes")
       return
     }
     router.back()

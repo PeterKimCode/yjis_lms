@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import {
-  Home, BookOpen, GraduationCap, Users, FileText, Layers, Settings, Building2,
+  Home, GraduationCap, Users, FileText, Layers, Settings, Building2,
   MapPin, Network, CalendarDays, CalendarRange, ListOrdered, School, ShieldCheck,
   ScrollText, Megaphone, ClipboardList, CheckSquare, ListChecks,
 } from "lucide-react"
@@ -12,7 +12,7 @@ import { WorkspaceSidebar } from "./workspace-sidebar"
 
 type MessageLink = { id: string; href: string; label: string; preview: string; unreadCount: number }
 const icons = {
-  Overview: Home, Classes: GraduationCap, Courses: BookOpen, "Class Sections": GraduationCap,
+  Overview: Home, Classes: GraduationCap,
   Attendance: CheckSquare, Users, Files: FileText, Boards: Layers,
   "Audit Logs": ScrollText, Organizations: Building2, Campuses: MapPin,
   Departments: Network, "Academic Years": CalendarDays, Terms: CalendarRange,
@@ -25,12 +25,9 @@ export function AdminSidebar({ role, userName, schoolOnly, messages = [], canMan
   canManageAdmissions?: boolean; pendingRequests?: number
 }) {
   const pathname = usePathname()
-  const primary = adminPrimaryLinks.flatMap<readonly [string, string]>(([href, label]) => {
-    if (canManageAdmissions && label === "Courses") return [["/admin/classes", "Classes"]]
-    if (canManageAdmissions && label === "Class Sections") return []
-    if (schoolOnly && !["Overview", "Attendance", "Users", "Files"].includes(label)) return []
-    return [[href, label]]
-  })
+  const primary = adminPrimaryLinks.filter(([, label]) =>
+    !schoolOnly || ["Overview", "Classes", "Attendance", "Users", "Files"].includes(label)
+  )
 
   function group(links: readonly (readonly [string, string])[], compact: boolean, close: () => void) {
     return links.map(([href, label]) => {

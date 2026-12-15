@@ -18,7 +18,7 @@ import {
   requireAdmin,
 } from "@/modules/admin/access"
 import { getAdminData } from "@/modules/admin/data"
-import { AdminPageHeader } from "@/modules/admin/components"
+import { AdminPageHeader, subjectTotal } from "@/modules/admin/components"
 import { SchoolAdminOverview } from "@/modules/admin/school-overview"
 import { getUnreadMessageCount } from "@/modules/messages/data"
 import { getUnreadNotificationCount } from "@/modules/notifications/service"
@@ -148,8 +148,7 @@ export default async function AdminPage({
     ],
     ["Campuses", campusCount, `/admin/campuses${organizationQuery}`],
     ["Academic Years", yearCount, `/admin/academic-years${organizationQuery}`],
-    ["Courses", courseCount, `/admin/courses${organizationQuery}`],
-    ["Class Sections", classSectionCount, `/admin/class-sections${organizationQuery}`],
+    ["Classes", classSectionCount, `/admin/classes${organizationQuery}`],
     ["Users", userCount, `/admin/users${organizationQuery}`],
     ["Messages", unreadMessages ? `${unreadMessages} unread` : "Open", "/messages"],
     [
@@ -164,7 +163,7 @@ export default async function AdminPage({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <AdminPageHeader
           title={`Welcome back, ${admin.user.name ?? "there"}`}
-          description="Start with academic years, terms, courses, and class sections."
+          description="Start with academic years, terms, and classes."
         />
         {canFilterOrganizations && <Button asChild>
           <Link href={`/admin/classes/new${organizationQuery}`}>Create class</Link>
@@ -184,9 +183,17 @@ export default async function AdminPage({
         </div>
       ) : null}
       <BentoGrid storageKey={`${admin.user.id}:admin`} title="Workspace overview" widgets={metrics.map(([label, value, href], index) => ({
-        id: label.toLowerCase().replaceAll(" ", "-"), title: label, kind: "metric", w: index < 2 ? 6 : 4, h: 4,
+        // Reuse the previous widget ID so a customized class position survives.
+        id: label === "Classes" ? "class-sections" : label.toLowerCase().replaceAll(" ", "-"),
+        title: label, kind: "metric", w: index < 2 ? 6 : 4, h: 4,
         accent: index === 0 ? "blue" : index === 1 ? "mint" : "neutral",
-        content: <MetricCard label={label} value={value} href={href} />,
+        content: label === "Classes" ? (
+          <Link href={href} className="lms-card-hover">
+            <span className="sr-only">Classes </span>
+            <span className="block text-[32px] leading-[1.2] font-semibold">{value}</span>
+            <span className="mt-2 block text-sm text-muted-foreground">{subjectTotal(courseCount)}</span>
+          </Link>
+        ) : <MetricCard label={label} value={value} href={href} />,
       }))} />
       {organizationCards.length ? (
         <section className="space-y-3">
@@ -247,14 +254,10 @@ export default async function AdminPage({
                         value={organization._count.users}
                       />
                       <OrgMetric
-                        href={`/admin/courses?organizationId=${organization.id}`}
-                        label="Courses"
-                        value={organization._count.courses}
-                      />
-                      <OrgMetric
-                        href={`/admin/class-sections?organizationId=${organization.id}`}
+                        href={`/admin/classes?organizationId=${organization.id}`}
                         label="Classes"
                         value={organization._count.classSections}
+                        detail={subjectTotal(organization._count.courses)}
                       />
                       <OrgMetric
                         href={`/admin/files?organizationId=${organization.id}`}
@@ -297,14 +300,6 @@ export default async function AdminPage({
                       >
                         Years
                       </OrgLink>
-                      <OrgLink href={`/admin/courses?organizationId=${organization.id}`}>
-                        Courses
-                      </OrgLink>
-                      <OrgLink
-                        href={`/admin/class-sections?organizationId=${organization.id}`}
-                      >
-                        Classes
-                      </OrgLink>
                       <OrgLink href={`/admin/files?organizationId=${organization.id}`}>
                         Files
                       </OrgLink>
@@ -333,11 +328,13 @@ const organizationRoleLabels: Array<[UserRole, string]> = [
 
 function OrgMetric({
   compact = false,
+  detail,
   href,
   label,
   value,
 }: {
   compact?: boolean
+  detail?: string
   href: string
   label: string
   value: number
@@ -351,7 +348,7 @@ function OrgMetric({
     >
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className={compact ? "text-sm font-semibold" : "text-lg font-semibold"}>
-        {value}
+        {value}{detail && <span className="ml-2 inline-block text-sm font-normal text-muted-foreground">{detail}</span>}
       </p>
     </Link>
   )

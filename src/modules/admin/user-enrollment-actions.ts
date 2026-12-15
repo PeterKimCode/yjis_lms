@@ -54,7 +54,7 @@ export async function enrollFromUserPage(input: z.input<typeof requestSchema>) {
         const existing = await tx.enrollment.findMany({ where: { classSectionId: section.id }, select: { studentId: true, status: true } })
         const status = new Map(existing.map((enrollment) => [enrollment.studentId, enrollment.status]))
         const additions = students.filter((student) => status.get(student.id) !== "ENROLLED")
-        if (additions.some((student) => status.has(student.id))) throw new EnrollmentInputError("An existing enrollment has another status. Change its status from Class Sections to preserve its academic record.")
+        if (additions.some((student) => status.has(student.id))) throw new EnrollmentInputError("An existing enrollment has another status. Open the class in Classes and update the existing enrollment to keep its academic record.")
         const count = existing.filter((enrollment) => enrollment.status === "ENROLLED").length
         if (section.capacity !== null && count + additions.length > section.capacity) throw new EnrollmentInputError(`Class capacity exceeded: ${section.name}`)
         for (const student of additions) {
@@ -69,7 +69,6 @@ export async function enrollFromUserPage(input: z.input<typeof requestSchema>) {
       await writeAuditLog({ action: "class_section.student.enroll", actorUserId: admin.id, organizationId: result.organizationId, entityType: "User", entityId: data.userId, summary: `Enrolled ${result.changed} student/class selections from user details.`, metadata: { sectionIds: result.sectionIds, studentIds: result.studentIds } })
     } catch (error) { console.error("Enrollment audit failed", error) }
     revalidatePath("/admin/users", "layout")
-    revalidatePath("/admin/class-sections", "layout")
     revalidatePath("/admin/classes", "layout")
     revalidatePath("/instructor", "layout")
     revalidatePath("/student", "layout")

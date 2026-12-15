@@ -72,7 +72,7 @@ export const quickInstructors = {
     organizationId: true,
     instructor: {
       select: {
-        name: true, organizationId: true,
+        name: true, organizationId: true, isActive: true,
         instructorProfile: { select: { organizationId: true, campusId: true } },
         roleAssignments: {
           where: { role: teacherRoles },

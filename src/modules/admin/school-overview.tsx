@@ -16,6 +16,7 @@ import { getUnreadNotificationCount } from "@/modules/notifications/service"
 import {
   getAcademicYearWhereForAdmin, getClassSectionWhereForAdmin, getCourseWhereForAdmin, getUserWhereForAdmin, type requireAdmin,
 } from "./access"
+import { subjectTotal } from "./components"
 
 type Admin = Awaited<ReturnType<typeof requireAdmin>>
 
@@ -63,8 +64,7 @@ export async function SchoolAdminOverview({ admin, requestedScope }: { admin: Ad
       <section aria-labelledby="school-overview-totals">
         <h2 id="school-overview-totals" className="border-b border-input pb-3 text-xl font-semibold">School records</h2>
         <OverviewRow label="Users" detail={`${users} accounts`} href="/admin/users?role=STUDENT" action="Find student" />
-        <OverviewRow label="Courses" detail={`${courses} courses`} href="/admin/courses" />
-        <OverviewRow label="Classes" detail={`${classes} classes in total`} href="/admin/classes" action="Enroll students" />
+        <OverviewRow label="Classes" detail={`${classes} ${classes === 1 ? "class" : "classes"} · ${subjectTotal(courses)}`} href="/admin/classes" action="Enroll students" />
         <OverviewRow label="Academic years" detail={String(yearCount)} />
       </section>
     </div>

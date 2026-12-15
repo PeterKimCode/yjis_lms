@@ -1,41 +1,84 @@
-import { redirect } from "next/navigation"
-
 import { getPrismaClient } from "@/lib/prisma"
-import { isSuperAdmin, requireAdmin } from "@/modules/admin/access"
-import { QuickClassList } from "@/modules/admin/quick-class-list"
 import {
-  getQuickClassWhere, getQuickSchools, hasQuickInstructor, quickClassSelect, toQuickClass,
-} from "@/modules/admin/quick-enrollment-data"
+  getClassSectionWhereForAdmin, getCourseWhereForAdmin, getOrganizationWhereForAdmin,
+  isSuperAdmin, requireAdmin,
+} from "@/modules/admin/access"
+import { ClassNotices } from "@/modules/admin/class-removal"
+import { QuickClassList } from "@/modules/admin/quick-class-list"
+import { quickClassSelect, toQuickClass } from "@/modules/admin/quick-enrollment-data"
+import { canReview } from "@/modules/catalog/rules"
 
 export const metadata = { title: "Classes" }
 
-export default async function ClassesPage() {
+export default async function ClassesPage({ searchParams }: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}) {
   const admin = await requireAdmin()
-  const superAdmin = isSuperAdmin(admin)
-  if (!superAdmin && !admin.roleAssignments.some(a => a.role === "SCHOOL_ADMIN")) {
-    redirect("/admin/class-sections")
-  }
-  // The list and the enrollment form share the same eligibility and scope.
-  // Only send the directory information used by the immediate search.
-  const [schools, rows] = await Promise.all([
-    getQuickSchools(admin),
-    getPrismaClient().classSection.findMany({
-      where: getQuickClassWhere(admin),
+  const db = getPrismaClient()
+  // Management includes closed and unstaffed classes. Only a subset can use quick enrollment.
+  const scope = getClassSectionWhereForAdmin(admin)
+  const [schools, rows, subjects, query] = await Promise.all([
+    db.organization.findMany({
+      where: getOrganizationWhereForAdmin(admin),
+      select: { id: true, name: true, isActive: true },
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+    }),
+    db.classSection.findMany({
+      where: scope,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       select: {
         ...quickClassSelect,
-        course: { select: { title: true, department: { select: { name: true } } } },
+        organization: { select: { name: true, isActive: true } },
+        campus: { select: { name: true, isActive: true } },
+        course: { select: { id: true, title: true, code: true, credits: true, department: { select: { name: true } } } },
+        deliveryMode: true, endsAt: true,
+        instructors: { ...quickClassSelect.instructors, where: {} },
       },
     }),
+    db.course.findMany({
+      where: getCourseWhereForAdmin(admin),
+      select: {
+        id: true, title: true, code: true, organizationId: true, credits: true, defaultDeliveryMode: true,
+        organization: { select: { name: true } }, campus: { select: { name: true } },
+        description: true, department: { select: { name: true } },
+      },
+      orderBy: [{ title: "asc" }, { id: "asc" }],
+    }),
+    searchParams,
   ])
-
-  return <QuickClassList
-    superAdmin={superAdmin}
-    schools={schools.map(({ id, name }) => ({ id, name }))}
-    classes={rows.filter(hasQuickInstructor).map(row => ({
-      ...toQuickClass(row),
-      course: row.course.title,
-      department: row.course.department?.name,
-    }))}
-  />
+  const counts = new Map<string, number>()
+  const now = new Date()
+  const classes = rows.map(row => {
+    counts.set(row.course.id, (counts.get(row.course.id) ?? 0) + 1)
+    const active = row.instructors.filter(a => a.instructor.isActive)
+    const item = toQuickClass({ ...row, instructors: active })
+    const ended = !!row.endsAt && row.endsAt <= now
+    const inactive = !row.organization.isActive || row.campus?.isActive === false
+    const status = ended ? "Ended" : inactive ? "Inactive" : !row.instructors.length ? "Unassigned" :
+      !item.instructor ? "Check instructor" : ""
+    return {
+      ...item, status,
+      instructor: row.instructors.map(a => a.instructor.name).join(", "),
+      quickEnroll: !status && canReview(admin.roleAssignments, row),
+      subject: row.course.title, code: row.course.code, sectionCode: row.sectionCode,
+      department: row.course.department?.name, credits: row.course.credits?.toString(), mode: row.deliveryMode,
+    }
+  })
+  const superAdmin = isSuperAdmin(admin)
+  return (
+    <QuickClassList
+      superAdmin={superAdmin}
+      canRegister={superAdmin || admin.roleAssignments.some(a => a.role === "SCHOOL_ADMIN")}
+      schools={schools}
+      classes={classes}
+      subjects={subjects.map(s => ({
+        id: s.id, name: s.title, organizationId: s.organizationId, organizationName: s.organization.name,
+        campusName: s.campus?.name ?? "Organization-wide", code: s.code,
+        department: s.department?.name, description: s.description,
+        credits: s.credits?.toString(), mode: s.defaultDeliveryMode, count: counts.get(s.id) ?? 0,
+      }))}
+    >
+      <ClassNotices query={query} superAdmin={superAdmin} classIds={rows.map(c => c.id)} subjectIds={subjects.map(s => s.id)} />
+    </QuickClassList>
+  )
 }

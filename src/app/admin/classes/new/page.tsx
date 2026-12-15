@@ -7,11 +7,13 @@ import { getPrismaClient } from "@/lib/prisma"
 import { isSuperAdmin, requireAdmin } from "@/modules/admin/access"
 import { QuickClassForm } from "@/modules/admin/quick-class-create-form"
 import { getClassSetup } from "@/modules/admin/quick-class-create-data"
+import { campusOptions } from "@/modules/admin/quick-class-create-rules"
+import { rosterNavigation, type RosterQuery } from "@/modules/admin/quick-roster-shared"
 
 export const metadata = { title: "Create class" }
 
 export default async function NewClassPage({ searchParams }: {
-  searchParams: Promise<{ organizationId?: string; campusId?: string }>
+  searchParams: Promise<RosterQuery>
 }) {
   const admin = await requireAdmin()
   if (!isSuperAdmin(admin)) redirect("/admin/classes")
@@ -24,18 +26,64 @@ export default async function NewClassPage({ searchParams }: {
   })
   const school = schools.find(item => item.id === (params.organizationId || admin.organizationId)) ??
     (!params.organizationId ? schools[0] : null)
-  const setup = school ? await getClassSetup(db, school.id) : null
+  const [setup, source] = await Promise.all([
+    school && getClassSetup(db, school.id),
+    school && typeof params.copy === "string" && params.copy ? db.classSection.findFirst({
+      where: { id: params.copy, organizationId: school.id },
+      select: {
+        id: true, name: true, campusId: true, termId: true, courseId: true, deliveryMode: true, capacity: true,
+        instructors: {
+          where: { organizationId: school.id },
+          orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+          select: { instructorId: true },
+          take: 1,
+        },
+      },
+    }) : null,
+  ])
+  const subject = setup?.courses.find(item => item.id === (source?.courseId ?? params.subjectId))
+  const campusId = source ? source.campusId : subject?.campusId
+  if ((params.copy && !source) || ((params.copy || params.subjectId) && !subject)
+    || (campusId && !setup?.campuses.some(item => item.id === campusId))
+    || (subject?.campusId && subject.campusId !== campusId)) {
+    redirect("/admin/classes?unavailable=1")
+  }
+  const choices = source && setup ? campusOptions(setup, source.campusId) : null
+  const copy = source && choices ? {
+    name: source.name,
+    capacity: source.capacity,
+    mode: source.deliveryMode,
+    termId: choices.terms.find(item => item.id === source.termId)?.id ?? "",
+    instructorId: choices.instructors.find(item => item.id === source.instructors[0]?.instructorId)?.id ?? "",
+  } : undefined
+  const navigation = rosterNavigation(params)
+  const detailedQuery = new URLSearchParams(navigation.query)
+  if (school) detailedQuery.set("organizationId", school.id)
+  if (subject) detailedQuery.set("subjectId", subject.id)
 
   return (
     <div className="mx-auto w-full max-w-[1000px]">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b pb-4">
-        <h1 className="text-2xl font-bold sm:text-3xl">Create class</h1>
-        <Button asChild variant="outline" className="px-3 max-sm:text-sm">
-          <Link href="/admin/classes"><List aria-hidden />All classes</Link>
-        </Button>
+        <h1 className="text-2xl font-bold sm:text-3xl">{copy ? "Copy class" : "Create class"}</h1>
+        <div className="flex flex-wrap gap-2">
+          <Button asChild variant="outline" className="px-3 max-sm:text-sm">
+            <Link href={`/admin/classes/setup?${detailedQuery}`}>Detailed form</Link>
+          </Button>
+          <Button asChild variant="outline" className="px-3 max-sm:text-sm">
+            <Link href={navigation.classes}><List aria-hidden />All classes</Link>
+          </Button>
+        </div>
       </div>
       {setup ? (
-        <QuickClassForm key={setup.id} setup={setup} schools={schools} initialCampus={params.campusId} />
+        <QuickClassForm
+          key={`${setup.id}:${params.copy ?? ""}:${subject?.id ?? ""}`}
+          setup={setup}
+          schools={schools}
+          initialCampus={subject ? campusId ?? "all" : typeof params.campusId === "string" ? params.campusId : undefined}
+          initialSubject={subject}
+          copy={copy}
+          cancelHref={source ? `/admin/classes/${source.id}${navigation.query}` : navigation.classes}
+        />
       ) : (
         <p role="alert">
           No active school selected.{" "}

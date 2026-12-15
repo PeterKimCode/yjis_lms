@@ -868,32 +868,45 @@ export async function saveCourse(formData: FormData) {
   const prisma = getPrismaClient()
 
   await assertAdminScope(data)
+  if (values.departmentId && !await prisma.department.findFirst({
+    where: {
+      id: values.departmentId, organizationId: values.organizationId,
+      OR: [{ campusId: null }, { campusId: values.campusId }],
+    },
+    select: { id: true },
+  })) throw new Error("Choose a department in this school and campus.")
   if (id) {
     const existing = await prisma.course.findUniqueOrThrow({
       where: { id },
       select: { campusId: true, organizationId: true },
     })
     await assertAdminScope(existing)
-    await prisma.course.update({
-      where: { id },
-      data: values,
-    })
+    if ((existing.organizationId !== values.organizationId || existing.campusId !== values.campusId) &&
+        await prisma.classSection.count({ where: { courseId: id } })) {
+      throw new Error("This subject has linked classes. Keep its school and campus or create a new subject.")
+    }
+    await prisma.course.update({ where: { id }, data: values })
   } else {
-    await prisma.course.create({ data: values })
+    const created = await prisma.course.create({ data: values, select: { id: true } })
+    await revalidateAdmin("/admin/classes")
+    return created.id
   }
-  await revalidateAdmin("/admin/courses")
+  await revalidateAdmin("/admin/classes")
+  revalidatePath(`/admin/classes/subjects/${id}`)
 }
 
 export async function saveCourseWithState(
   _previousState: AdminFormState,
   formData: FormData
 ): Promise<AdminFormState> {
+  let created: string | undefined
   try {
-    await saveCourse(formData)
-    return { ok: true, message: "Course saved." }
+    created = await saveCourse(formData)
   } catch (error) {
     return { ok: false, message: getActionErrorMessage(error) }
   }
+  if (created) redirect(`/admin/classes/subjects/${created}?created=1`)
+  return { ok: true, message: "Subject saved." }
 }
 
 const classSectionSchema = z.object({
@@ -942,7 +955,10 @@ function withDeleteMessage(path: string, key: "deleted" | "deleteError", entity:
 export async function deleteAdminEntity(formData: FormData) {
   const data = deleteAdminEntitySchema.parse(readForm(formData))
   const returnPath = safeReturnPath(data.returnPath)
-  await assertSchoolAdminUserOnly()
+  const admin = await assertSchoolAdminUserOnly()
+  if ((data.entity === "course" || data.entity === "classSection") && !hasSuperAdminRole(admin.roleAssignments)) {
+    redirect(withDeleteMessage(returnPath, "deleteError", data.entity))
+  }
   const prisma = getPrismaClient()
   let redirectTo = withDeleteMessage(returnPath, "deleted", data.entity)
 
@@ -1067,7 +1083,7 @@ export async function deleteAdminEntity(formData: FormData) {
         })
         await assertAdminScope(course)
         await prisma.course.delete({ where: { id: course.id } })
-        await revalidateAdmin("/admin/courses")
+        await revalidateAdmin("/admin/classes")
         break
       }
       case "classSection": {
@@ -1077,7 +1093,7 @@ export async function deleteAdminEntity(formData: FormData) {
         })
         await assertAdminScope(section)
         await prisma.classSection.delete({ where: { id: section.id } })
-        await revalidateAdmin("/admin/class-sections")
+        await revalidateAdmin("/admin/classes")
         break
       }
       case "board": {
@@ -1321,10 +1337,7 @@ export async function reviewUserDeletionRequest(formData: FormData) {
 
 const resourceDeletionEntitySchema = z.enum(["course", "classSection"])
 
-const resourceDeletionPathByEntity = {
-  course: "/admin/courses",
-  classSection: "/admin/class-sections",
-} satisfies Record<z.infer<typeof resourceDeletionEntitySchema>, string>
+const classDirectory = "/admin/classes"
 
 async function getDeletionResourceTarget(
   entity: z.infer<typeof resourceDeletionEntitySchema>,
@@ -1435,7 +1448,7 @@ export async function requestResourceDeletion(formData: FormData) {
   await createNotificationsForUsers(
     superAdmins.map((item) => item.id),
     {
-      actionUrl: resourceDeletionPathByEntity[target.entityType],
+      actionUrl: classDirectory,
       actorUserId: admin.id,
       body: `${admin.name} requested deletion approval for ${target.entityName}.`,
       entityId: request.id,
@@ -1455,7 +1468,7 @@ export async function requestResourceDeletion(formData: FormData) {
     summary: `Requested deletion approval for ${target.entityType} ${target.entityName}.`,
   })
 
-  await revalidateAdmin(resourceDeletionPathByEntity[target.entityType])
+  await revalidateAdmin(classDirectory)
   redirect(`${returnPath}?deleteRequested=${target.entityType}`)
 }
 
@@ -1506,8 +1519,8 @@ export async function reviewResourceDeletionRequest(formData: FormData) {
       campusId: request.campusId,
       summary: `Rejected deletion request for ${request.entityType} ${request.entityName}.`,
     })
-    await revalidateAdmin(resourceDeletionPathByEntity[entity.data])
-    redirect(`${returnPath}?reviewed=rejected`)
+    await revalidateAdmin(classDirectory)
+    redirect(`${returnPath}?reviewed=rejected&entity=${entity.data}`)
   }
 
   try {
@@ -1546,8 +1559,8 @@ export async function reviewResourceDeletionRequest(formData: FormData) {
     summary: `Approved deletion request and deleted ${request.entityType} ${request.entityName}.`,
   })
 
-  await revalidateAdmin(resourceDeletionPathByEntity[entity.data])
-  redirect(`${returnPath}?reviewed=approved`)
+  await revalidateAdmin(classDirectory)
+  redirect(`${returnPath}?reviewed=approved&entity=${entity.data}`)
 }
 
 export async function saveClassSection(formData: FormData) {
@@ -1555,13 +1568,14 @@ export async function saveClassSection(formData: FormData) {
   const parsed = classSectionSchema.safeParse(readForm(formData))
   if (!parsed.success) {
     redirectWithAdminError(
-      "/admin/class-sections",
-      "Class section could not be saved. Select a course and fill in the required fields."
+      "/admin/classes/setup",
+      "Class could not be saved. Select a subject and fill in the required fields."
     )
   }
 
   const data = parsed.data
   const { id, ...rawValues } = data
+  const formPath = id ? `/admin/classes/${encodeURIComponent(id)}` : "/admin/classes/setup"
 
   await assertAdminScope(data)
   const prisma = getPrismaClient()
@@ -1571,29 +1585,37 @@ export async function saveClassSection(formData: FormData) {
       select: { campusId: true, organizationId: true },
     })
     await assertAdminScope(existing)
+    if ((existing.organizationId !== data.organizationId || existing.campusId !== data.campusId) &&
+        await prisma.classSection.count({ where: { id, OR: [
+          { instructors: { some: {} } }, { enrollments: { some: {} } }, { enrollmentRequests: { some: {} } },
+          { sessions: { some: {} } }, { lessons: { some: {} } }, { assignments: { some: {} } },
+          { attendanceSessions: { some: {} } }, { finalGrades: { some: {} } }, { gradeItems: { some: {} } },
+          { quizzes: { some: {} } }, { exams: { some: {} } }, { fileAssets: { some: {} } },
+          { conversations: { some: {} } }, { boards: { some: {} } },
+        ] } })) {
+      redirectWithAdminError(formPath, "This class has linked records. Keep its school and campus or create a new class.")
+    }
   }
-  const course = await prisma.course.findUniqueOrThrow({
-    where: { id: rawValues.courseId },
-    select: { campusId: true, organizationId: true },
-  })
-  if (
-    course.organizationId !== rawValues.organizationId ||
-    (course.campusId && rawValues.campusId && course.campusId !== rawValues.campusId)
-  ) {
-    redirectWithAdminError(
-      "/admin/class-sections",
-      "Class section could not be saved. The selected course does not belong to the selected organization or campus."
-    )
+  const { organizationId, campusId, termId, gradeLevelId, homeroomId } = rawValues
+  const scope = { organizationId, OR: [{ campusId }, { campusId: null }] }
+  const [subject, term, grade, homeroom] = await Promise.all([
+    prisma.course.findFirst({ where: { id: rawValues.courseId, ...scope }, select: { id: true } }),
+    termId ? prisma.term.findFirst({ where: { id: termId, ...scope }, select: { academicYearId: true } }) : null,
+    gradeLevelId ? prisma.gradeLevel.findFirst({ where: { id: gradeLevelId, ...scope }, select: { id: true } }) : null,
+    homeroomId ? prisma.homeroom.findFirst({ where: { id: homeroomId, ...scope }, select: { id: true } }) : null,
+  ])
+  if (!subject || (termId && !term) || (gradeLevelId && !grade) || (homeroomId && !homeroom)) {
+    redirectWithAdminError(formPath, "Choose a subject, term, grade and homeroom from the same school and campus.")
   }
-  const academicYearId =
-    rawValues.academicYearId ??
-    (await ensureDefaultAcademicYearForClassSection({
-      campusId: rawValues.campusId,
-      organizationId: rawValues.organizationId,
-    }))
+  const academicYearId = rawValues.academicYearId ?? term?.academicYearId ??
+    await ensureDefaultAcademicYearForClassSection({ campusId, organizationId })
+  if ((term && term.academicYearId !== academicYearId) ||
+      !await prisma.academicYear.findFirst({ where: { id: academicYearId, ...scope }, select: { id: true } })) {
+    redirectWithAdminError(formPath, "Choose an academic year that matches the term and campus.")
+  }
   const values = { ...rawValues, academicYearId }
 
-  let redirectTo = "/admin/class-sections"
+  let redirectTo = "/admin/classes"
   try {
     const classSection = id
       ? await prisma.classSection.update({
@@ -1605,9 +1627,9 @@ export async function saveClassSection(formData: FormData) {
           data: values,
           select: { id: true },
         })
-    await revalidateAdmin("/admin/class-sections")
-    await revalidateAdmin(`/admin/class-sections/${classSection.id}`)
-    redirectTo = `/admin/class-sections/${classSection.id}`
+    await revalidateAdmin("/admin/classes")
+    await revalidateAdmin(`/admin/classes/${classSection.id}`)
+    redirectTo = `/admin/classes/${classSection.id}`
   } catch (error) {
     console.error("Class section save failed", {
       id,
@@ -1617,8 +1639,8 @@ export async function saveClassSection(formData: FormData) {
       error: error instanceof Error ? error.message : String(error),
     })
     redirectWithAdminError(
-      "/admin/class-sections",
-      "Class section could not be saved. Check that the selected organization, campus, course, and academic year belong together."
+      formPath,
+      "Class could not be saved. Check the school, campus, subject and academic year."
     )
   }
 
@@ -1710,8 +1732,8 @@ export async function assignClassSectionInstructor(formData: FormData) {
 
   if (!instructor) {
     redirectWithAdminError(
-      `/admin/class-sections/${data.classSectionId}`,
-      "Selected instructor could not be found in this class section scope. Refresh the page and try again."
+      `/admin/classes/${data.classSectionId}`,
+      "Selected instructor could not be found in this class. Refresh the page and try again."
     )
   }
 
@@ -1749,7 +1771,8 @@ export async function assignClassSectionInstructor(formData: FormData) {
     summary: `Assigned instructor to class section.`,
   })
 
-  await revalidateAdmin("/admin/class-sections")
+  await revalidateAdmin("/admin/classes")
+  await revalidateAdmin(`/admin/classes/${data.classSectionId}`)
 }
 
 const removeInstructorAssignmentSchema = z.object({
@@ -1783,8 +1806,8 @@ export async function removeClassSectionInstructor(formData: FormData) {
     organizationId: assignment.classSection.organizationId,
     summary: `Removed instructor from class section.`,
   })
-  await revalidateAdmin("/admin/class-sections")
-  await revalidateAdmin(`/admin/class-sections/${assignment.classSectionId}`)
+  await revalidateAdmin("/admin/classes")
+  await revalidateAdmin(`/admin/classes/${assignment.classSectionId}`)
 }
 
 const enrollmentSchema = z.object({
@@ -1880,7 +1903,7 @@ export async function saveEnrollment(formData: FormData) {
     return "saved"
   })
   if (result !== "saved") redirectWithAdminError(
-    `/admin/class-sections/${data.classSectionId}`,
+    `/admin/classes/${data.classSectionId}`,
     result === "full" ? "This class is full." :
       "Enrollment unavailable. Refresh and check the student and class. Students from another school must apply for admission or re-entry."
   )
@@ -1899,8 +1922,8 @@ export async function saveEnrollment(formData: FormData) {
     summary: `Saved student enrollment.`,
   })
 
-  await revalidateAdmin("/admin/class-sections")
-  await revalidateAdmin(`/admin/class-sections/${data.classSectionId}`)
+  await revalidateAdmin("/admin/classes")
+  await revalidateAdmin(`/admin/classes/${data.classSectionId}`)
   revalidatePath(`/admin/users/${data.studentId}`)
   revalidatePath("/student", "layout")
   revalidatePath("/instructor", "layout")
@@ -1938,8 +1961,8 @@ export async function removeEnrollment(formData: FormData) {
     organizationId: enrollment.classSection.organizationId,
     summary: `Removed student enrollment.`,
   })
-  await revalidateAdmin("/admin/class-sections")
-  await revalidateAdmin(`/admin/class-sections/${enrollment.classSectionId}`)
+  await revalidateAdmin("/admin/classes")
+  await revalidateAdmin(`/admin/classes/${enrollment.classSectionId}`)
 }
 
 const homeroomPlacementSchema = z.object({
@@ -2054,8 +2077,8 @@ export async function enrollHomeroomInClassSection(formData: FormData) {
     (classSection.campusId && homeroom.campusId !== classSection.campusId)
   ) {
     redirectWithAdminError(
-      `/admin/class-sections/${data.classSectionId}`,
-      "Students could not be enrolled. The selected homeroom does not belong to this class section scope."
+      `/admin/classes/${data.classSectionId}`,
+      "Students could not be enrolled. The selected homeroom does not belong to this class."
     )
   }
 
@@ -2085,11 +2108,11 @@ export async function enrollHomeroomInClassSection(formData: FormData) {
       })
       return true
     })
-    if (!enrolled) redirectWithAdminError(`/admin/class-sections/${data.classSectionId}`, "This class does not have enough seats for the selected homeroom.")
+    if (!enrolled) redirectWithAdminError(`/admin/classes/${data.classSectionId}`, "This class does not have enough seats for the selected homeroom.")
   }
 
-  await revalidateAdmin("/admin/class-sections")
-  await revalidateAdmin(`/admin/class-sections/${data.classSectionId}`)
+  await revalidateAdmin("/admin/classes")
+  await revalidateAdmin(`/admin/classes/${data.classSectionId}`)
 }
 
 async function hasEnrollmentCapacity(

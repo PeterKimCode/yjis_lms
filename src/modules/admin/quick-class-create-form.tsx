@@ -51,10 +51,13 @@ function ClassOptions({ code, capacity, mode, apply }: Required<Options> & { app
   )
 }
 
-export function QuickClassForm({ setup, schools, initialCampus }: {
+export function QuickClassForm({ setup, schools, initialCampus, initialSubject, copy, cancelHref }: {
   setup: ClassSetup
   schools: { id: string; name: string; slug: string }[]
   initialCampus?: string
+  initialSubject?: ClassSetup["courses"][number]
+  copy?: { name: string; instructorId: string; termId: string; capacity: number | null; mode: DeliveryMode }
+  cancelHref: string
 }) {
   const router = useRouter()
   const [changing, startChange] = useTransition()
@@ -65,13 +68,15 @@ export function QuickClassForm({ setup, schools, initialCampus }: {
     if (initialCampus && (initialCampus === "all" || setup.campuses.some(c => c.id === initialCampus))) return initialCampus
     return setup.campuses.length === 1 ? setup.campuses[0].id : setup.campuses.length ? "" : "all"
   })
-  const [subject, setSubject] = useState("")
+  const [subject, setSubject] = useState(initialSubject?.title ?? "")
   const [department, setDepartment] = useState("")
-  const [teacher, setTeacher] = useState("")
-  const [termChoice, setTermChoice] = useState<string | null>(null)
-  const [courseChoice, setCourseChoice] = useState("")
+  const [teacher, setTeacher] = useState(copy?.instructorId ?? "")
+  const [termChoice, setTermChoice] = useState<string | null>(copy?.termId ?? null)
+  const [courseChoice, setCourseChoice] = useState(initialSubject?.id ?? "")
   const [departmentChoice, setDepartmentChoice] = useState("")
-  const [options, setOptions] = useState<Options>(defaults)
+  const [options, setOptions] = useState<Options>(copy
+    ? { code: "", capacity: copy.capacity?.toString() ?? "", mode: copy.mode }
+    : defaults)
   const [optionsOpen, setOptionsOpen] = useState(false)
   const [additional, setAdditional] = useState(false)
   const { instructors, terms, departments, courses, sections } = campusOptions(setup, campus === "all" ? null : campus)
@@ -113,6 +118,9 @@ export function QuickClassForm({ setup, schools, initialCampus }: {
 
   return (
     <Dialog open={optionsOpen} onOpenChange={setOptionsOpen}>
+      {copy && <p className="mb-5 rounded-lg bg-muted p-4 text-sm [overflow-wrap:anywhere]">
+        Using settings from <strong>{copy.name}</strong>. Students and learning materials will not be copied.
+      </p>}
       <form action={action} aria-busy={saving || changing}>
         <input type="hidden" name="organizationId" value={setup.id} />
         <input type="hidden" name="courseId" value={course?.id ?? ""} />
@@ -136,11 +144,13 @@ export function QuickClassForm({ setup, schools, initialCampus }: {
             </label>
             <label className={label}>Campus
               <select id="site" name="campusId" className={control} required value={campus} onChange={event => {
-                setCampus(event.target.value)
+                const nextCampus = event.target.value
+                setCampus(nextCampus)
                 setTermChoice(null)
                 setTeacher("")
                 setDepartment("")
-                setCourseChoice("")
+                if (course?.campusId && course.campusId !== nextCampus) setSubject("")
+                setCourseChoice(course && !course.campusId ? course.id : "")
                 setDepartmentChoice("")
                 setOptions(defaults)
                 setAdditional(false)
@@ -157,7 +167,7 @@ export function QuickClassForm({ setup, schools, initialCampus }: {
                 {departments.map(d => <option key={d.id} value={d.name} />)}
               </datalist>
             </label>
-            <label className={label}>Course name
+            <label className={label}>Subject name
               <input id="subject" name="title" list="course-list" value={subject} className={control} required
                 maxLength={512} disabled={!campus} autoComplete="off" onChange={event => {
                   setSubject(event.target.value)
@@ -170,19 +180,19 @@ export function QuickClassForm({ setup, schools, initialCampus }: {
               </datalist>
             </label>
             {departmentConflict && candidate ? <div className="space-y-3 rounded-lg bg-amber-50 p-4 text-amber-950 sm:col-span-2" role="alert">
-              <p><strong>{candidate.title}</strong> {courseDepartment ? <>belongs to <strong>{courseDepartment.name}</strong></> : "has no department"}. Use this course or change the course name to keep your department.</p>
+              <p><strong>{candidate.title}</strong> {courseDepartment ? <>belongs to <strong>{courseDepartment.name}</strong></> : "has no department"}. Use this subject or change the subject name to keep your department.</p>
               <Button type="button" variant="outline" onClick={() => {
                 setDepartment(courseDepartment?.name ?? "")
                 setDepartmentChoice(courseDepartment?.id ?? "")
-              }}>Use existing course</Button>
+              }}>Use existing subject</Button>
             </div> : null}
-            {matches.length > 1 ? <label className={`${label} sm:col-span-2`}>Courses with this name
+            {matches.length > 1 ? <label className={`${label} sm:col-span-2`}>Subjects with this name
               <select required className={control} value={courseChoice} onChange={event => {
                 setCourseChoice(event.target.value)
                 setOptions(defaults)
                 setAdditional(false)
               }}>
-                <option value="">Choose a course</option>
+                <option value="">Choose a subject</option>
                 {matches.map(c => <option key={c.id} value={c.id}>{[
                   c.title, departments.find(d => d.id === c.departmentId)?.name, campusName(c.campusId), c.code || c.id.slice(-6),
                 ].filter(Boolean).join(" · ")}</option>)}
@@ -212,11 +222,11 @@ export function QuickClassForm({ setup, schools, initialCampus }: {
             </label>
             {campus && !terms.length ? <Link href="/admin/terms" className="underline sm:col-span-2">Add a term for this school or campus</Link> : null}
             {campus && !instructors.length ? <Link href="/admin/users" className="underline sm:col-span-2">Add an instructor for this school or campus</Link> : null}
-            {unavailable ? <p className="text-destructive sm:col-span-2" role="alert">Check the department for this course in <Link className="underline" href="/admin/courses">Courses</Link>.</p> : null}
+            {unavailable ? <p className="text-destructive sm:col-span-2" role="alert">Check the department in <Link className="underline" href={`/admin/classes/subjects/${candidate.id}`}>Subject settings</Link>.</p> : null}
             <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2">
               <span role="status" className={`rounded-md px-2 py-1.5 text-sm font-semibold empty:p-0 ${course ? "bg-emerald-50 text-emerald-900" : "bg-muted text-muted-foreground"}`}>
-                {subject.trim() && campus ? course ? "Use existing course" : matches.length ? "Choose course"
-                  : department.trim() && !matchingDepartments.length ? "New department + course" : "New course" : ""}
+                {subject.trim() && campus ? course ? "Use existing subject" : matches.length ? "Choose subject"
+                  : department.trim() && !matchingDepartments.length ? "New department + subject" : "New subject" : ""}
               </span>
               <DialogTrigger asChild>
                 <Button type="button" variant="link" className="px-0 text-[#8D472F] underline"><Settings2 aria-hidden />Class options</Button>
@@ -225,7 +235,7 @@ export function QuickClassForm({ setup, schools, initialCampus }: {
           </div>
           <section className="min-w-0 rounded-lg border-l-4 border-[#E9B97A] bg-[#FDF9F1] p-4 [overflow-wrap:anywhere] sm:p-6" aria-label="Class preview">
             <p className="text-sm text-muted-foreground">Class preview</p>
-            <h2 className="mt-3 text-xl font-bold sm:text-2xl">{subject.trim() ? `${course?.title ?? subject.trim()} (${section.code})` : "Course name"}</h2>
+            <h2 className="mt-3 text-xl font-bold sm:text-2xl">{subject.trim() ? `${course?.title ?? subject.trim()} (${section.code})` : "Subject name"}</h2>
             {depName && <p className="mt-1 text-[15px] text-muted-foreground">{depName}</p>}
             <dl className="mt-5 divide-y">
               {[
@@ -242,7 +252,7 @@ export function QuickClassForm({ setup, schools, initialCampus }: {
         </fieldset>
         {conflict && <div role="alert" className="mt-5 flex flex-wrap items-center gap-3 rounded-lg bg-amber-50 p-4 text-amber-950">
           <p className="mr-auto">{conflict.name} is already open{section.duplicate ? " with this section code" : " with this instructor"}.</p>
-          <Button asChild variant="outline"><Link href={`/admin/class-sections/${conflict.id}`}>View class</Link></Button>
+          <Button asChild variant="outline"><Link href={`/admin/classes/${conflict.id}`}>View class</Link></Button>
           <Button type="button" variant="outline" onClick={() => {
             setOptions({ ...options, code: nextCode })
             setAdditional(true)
@@ -254,7 +264,7 @@ export function QuickClassForm({ setup, schools, initialCampus }: {
           <Button type="button" variant="outline" disabled={changing} onClick={() => startChange(() => router.refresh())}>Refresh options</Button>
         </div>}
         <div className="mt-8 flex flex-wrap justify-between gap-3 border-t pt-5">
-          <Button asChild variant="outline"><Link href="/admin/classes">Cancel</Link></Button>
+          <Button asChild variant="outline"><Link href={cancelHref}>Cancel</Link></Button>
           <Button type="submit" className="sm:min-w-[170px]" ref={submit} disabled={!canSave || saving || changing}>
             <Plus aria-hidden />{saving ? "Creating…" : changing ? "Loading…" : "Create class"}
           </Button>

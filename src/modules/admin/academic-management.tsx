@@ -24,6 +24,7 @@ import {
   TableRow,
 } from "@/modules/admin/components"
 import { getAcademicSetupOptions } from "@/modules/admin/data"
+import { canAccessAdminScope } from "@/modules/admin/scope-rules"
 import { canReview } from "@/modules/catalog/rules"
 
 export type AdminData = Awaited<ReturnType<typeof getAcademicSetupOptions>>
@@ -33,10 +34,16 @@ export type Homeroom = AdminData["homerooms"][number]
 export function ClassSectionForm({
   data,
   section,
+  initialOrganizationId,
+  initialCourseId,
 }: {
   data: AdminData
   section?: ClassSection
+  initialOrganizationId?: string
+  initialCourseId?: string
 }) {
+  const termYears = new Map(data.terms.map(term => [term.id, term.academicYearId]))
+  if (section?.term) termYears.set(section.term.id, section.term.academicYearId)
   const sectionValue = section
     ? {
         academicYearId: section.academicYearId,
@@ -52,7 +59,7 @@ export function ClassSectionForm({
         sectionCode: section.sectionCode,
         termId: section.termId,
       }
-    : undefined
+    : { organizationId: initialOrganizationId, courseId: initialCourseId }
 
   return (
     <ClassSectionClientForm
@@ -73,9 +80,15 @@ export function ClassSectionForm({
       }))}
       gradeLevelOptions={data.gradeLevelOptions}
       homeroomOptions={data.homeroomOptions}
-      organizationOptions={data.organizationOptions}
+      organizationOptions={data.organizationOptions.map(option => ({
+        ...option,
+        allowSchoolWide: canAccessAdminScope(data.user.roleAssignments, { organizationId: option.id, campusId: null }),
+      }))}
       section={sectionValue}
-      termOptions={data.termOptions}
+      termOptions={data.termOptions.map(option => ({
+        ...option,
+        academicYearId: termYears.get(option.id),
+      }))}
     />
   )
 }

@@ -117,7 +117,7 @@ export async function AppNavigation() {
       </header>
       {session?.user ? (
         <MobileBottomNavigation
-          classHref={getClassHref(session.user.roleAssignments.map((item) => item.role))}
+          classHref={getClassHref(dashboardHref)}
           dashboardHref={dashboardHref}
           unreadMessages={unreadMessages}
           unreadNotifications={unreadNotifications}
@@ -230,16 +230,8 @@ function getDashboardHref(roles: string[]) {
   return "/"
 }
 
-function getClassHref(roles: string[]) {
-  if (roles.includes("SUPER_ADMIN") || roles.includes("SCHOOL_ADMIN")) return "/admin/classes"
-  if (roles.includes("ORG_ADMIN") || roles.includes("ACADEMIC_STAFF")) {
-    return "/admin/class-sections"
-  }
-  if (roles.some((role) => ["INSTRUCTOR", "HOMEROOM_TEACHER"].includes(role))) {
-    return "/instructor/classes"
-  }
-  if (roles.includes("STUDENT")) return "/student/classes"
-  if (roles.includes("PARENT")) return "/parent/students"
-
-  return "/"
+function getClassHref(dashboardHref: ReturnType<typeof getDashboardHref>) {
+  if (dashboardHref === "/parent") return "/parent/students"
+  if (dashboardHref === "/") return "/"
+  return `${dashboardHref}/classes`
 }

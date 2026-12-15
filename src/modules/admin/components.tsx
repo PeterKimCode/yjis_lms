@@ -18,8 +18,7 @@ import { ResponsiveTable } from "@/components/responsive-table"
 
 export const adminPrimaryLinks = [
   ["/admin", "Overview"],
-  ["/admin/courses", "Courses"],
-  ["/admin/class-sections", "Class Sections"],
+  ["/admin/classes", "Classes"],
   ["/admin/attendance/today", "Attendance"],
   ["/admin/users", "Users"],
   ["/admin/boards", "Boards"],
@@ -48,6 +47,10 @@ export const adminLinks = [
   ...adminSetupLinks,
   ...adminCommunicationLinks,
 ] as const
+
+export function subjectTotal(count: number) {
+  return `${count} ${count === 1 ? "subject" : "subjects"}`
+}
 
 export function AdminPageHeader({
   title,
@@ -78,8 +81,8 @@ const deleteEntityLabels: Record<string, string> = {
   academicYear: "Academic year",
   board: "Board",
   campus: "Campus",
-  classSection: "Class section",
-  course: "Course",
+  classSection: "Class",
+  course: "Subject",
   department: "Department",
   gradeLevel: "Grade level",
   homeroom: "Homeroom",

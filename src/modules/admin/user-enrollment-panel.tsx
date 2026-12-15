@@ -35,7 +35,7 @@ export function UserEnrollmentPanel({ userId, userName = "this student", data: i
     status: item.enrollments.find((enrollment) => enrollment.studentId === userId)?.status ?? "NOT_ENROLLED",
     active: data.subjectActive, places: `${item.enrolled}/${item.capacity ?? "Unlimited"}`,
     lessonCompletion: `${item.completedLessonCount}/${item.lessonCount}`,
-    href: `/admin/class-sections/${item.id}`,
+    href: `/admin/classes/${item.id}`,
   })) : data.students.map((student) => ({
     id: student.id, name: student.name, detail: student.email ?? "-", campus: "", extra: "", enrollmentId: undefined,
     status: section?.enrollments.find((enrollment) => enrollment.studentId === student.id)?.status ?? "NOT_ENROLLED",
@@ -156,7 +156,7 @@ export function UserEnrollmentPanel({ userId, userName = "this student", data: i
         {data.sectionOptions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select></label> : null}
     {data.mode === "student" || section ? <>
-      {section && data.mode === "instructor" ? <Link className="text-sm text-primary underline" href={`/admin/class-sections/${section.id}`}>
+      {section && data.mode === "instructor" ? <Link className="text-sm text-primary underline" href={`/admin/classes/${section.id}`}>
         {section.course} · {section.campus} · {section.term} ({section.enrolled}/{section.capacity ?? "Unlimited"})
       </Link> : null}
       <div role="group" aria-label="Enrollment status" className="flex flex-wrap gap-2">

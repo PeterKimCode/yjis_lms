@@ -327,7 +327,26 @@ export async function getClassSectionDetailForAdmin(classSectionId: string) {
       admin.academicYearOptions.push({ id: year.id, organizationId, label: year.name, campusId: null })
     }
   }
-  return { ...admin, classSection }
+  // Include only the currently linked shared values in the editor. In particular
+  // the homeroom enrollment picker must keep its original campus scope.
+  const editor = { ...admin }
+  const db = getPrismaClient()
+  const { gradeLevelId, homeroomId } = classSection
+  if (gradeLevelId && !admin.gradeLevelOptions.some(g => g.id === gradeLevelId)) {
+    const grade = await db.gradeLevel.findFirst({
+      where: { id: gradeLevelId, organizationId, campusId: null }, select: { id: true, name: true },
+    })
+    if (grade) editor.gradeLevelOptions = [...admin.gradeLevelOptions,
+      { id: grade.id, label: grade.name, organizationId, campusId: null }]
+  }
+  if (homeroomId && !admin.homeroomOptions.some(h => h.id === homeroomId)) {
+    const room = await db.homeroom.findFirst({
+      where: { id: homeroomId, organizationId, campusId: null }, select: { id: true, name: true },
+    })
+    if (room) editor.homeroomOptions = [...admin.homeroomOptions,
+      { id: room.id, label: room.name, organizationId, campusId: null }]
+  }
+  return { ...admin, classSection, editor }
 }
 
 export async function getHomeroomDetailForAdmin(homeroomId: string) {

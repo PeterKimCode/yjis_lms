@@ -10,7 +10,7 @@ export type RosterQuery = Record<string, string | string[] | undefined>
 export function rosterNavigation(params: RosterQuery) {
   const list = new URLSearchParams()
   const forward = new URLSearchParams()
-  for (const [from, to] of [["listQ", "q"], ["organizationId", "organizationId"], ["listPage", "page"]]) {
+  for (const [from, to] of [["listQ", "q"], ["organizationId", "organizationId"], ["listPage", "page"], ["listFilter", "filter"]]) {
     const value = params[from]
     if (typeof value !== "string" || !value.trim()) continue
     forward.set(from, value)

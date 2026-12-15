@@ -1,4 +1,5 @@
 import { HelpTooltip } from "@/components/help-tooltip"
+import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import {
   deleteAdminEntity,
@@ -59,6 +60,8 @@ export function PendingResourceDeletionRequests({
 }: {
   requests: Array<{
     id: string
+    entityType: string
+    entityId: string
     entityName: string
     organization: { name: string }
     requestedAt: Date
@@ -81,7 +84,10 @@ export function PendingResourceDeletionRequests({
             key={request.id}
           >
             <div className="min-w-0">
-              <p className="font-medium">{request.entityName}</p>
+              <Link className="font-medium underline underline-offset-4 [overflow-wrap:anywhere]"
+                href={`/admin/classes/${request.entityType === "course" ? "subjects/" : ""}${encodeURIComponent(request.entityId)}`}>
+                {request.entityName}
+              </Link>
               <p className="text-sm text-muted-foreground">
                 {request.organization.name}
               </p>
@@ -97,7 +103,7 @@ export function PendingResourceDeletionRequests({
                 label="Approve deletion"
                 title="Approve deletion?"
                 message={`${request.entityName} · ${request.organization.name}`}
-                warning="Approval permanently deletes this record if there are no blocking records."
+                warning={removalWarning(request.entityType)}
                 confirmLabel="Approve and delete"
               />
               <form action={reviewResourceDeletionRequest}>
@@ -116,6 +122,12 @@ export function PendingResourceDeletionRequests({
   )
 }
 
+function removalWarning(entity: string) {
+  return entity === "course"
+    ? "Deleting this subject also permanently deletes all linked classes, enrollments and class records."
+    : "This permanently deletes the class and its enrollment and learning records."
+}
+
 export function ResourceDeleteControl({
   canDeleteDirectly,
   entity,
@@ -131,7 +143,7 @@ export function ResourceDeleteControl({
   label: string
   returnPath: string
 }) {
-  const entityLabel = entity === "course" ? "course" : "class section"
+  const entityLabel = entity === "course" ? "subject" : "class"
 
   if (canDeleteDirectly) {
     return (
@@ -139,7 +151,8 @@ export function ResourceDeleteControl({
         action={deleteAdminEntity}
         entity={entity}
         id={id}
-        message={`Delete ${entityLabel} "${label}"? Related records may prevent deletion.`}
+        message={`Delete ${entityLabel} "${label}"?`}
+        warning={removalWarning(entity)}
         returnPath={returnPath}
       />
     )

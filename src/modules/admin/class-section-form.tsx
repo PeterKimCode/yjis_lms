@@ -1,14 +1,14 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useState } from "react"
+import { useFormStatus } from "react-dom"
 import { DeliveryMode } from "@prisma/client"
 
+import { Button } from "@/components/ui/button"
 import { saveClassSection } from "@/modules/admin/actions"
 import {
-  AdminSelect,
   Field,
   FormCard,
-  SubmitButton,
 } from "@/modules/admin/components"
 
 type SelectOption = {
@@ -59,111 +59,57 @@ export function ClassSectionClientForm({
   courseOptions: CourseOption[]
   gradeLevelOptions: ScopedOption[]
   homeroomOptions: ScopedOption[]
-  organizationOptions: SelectOption[]
+  organizationOptions: (SelectOption & { allowSchoolWide: boolean })[]
   section?: ClassSectionFormValue
-  termOptions: ScopedOption[]
+  termOptions: (ScopedOption & { academicYearId?: string })[]
 }) {
-  const initialCourse = useMemo(
-    () => courseOptions.find((course) => course.id === section?.courseId),
-    [courseOptions, section?.courseId]
-  )
+  const initialCourse = courseOptions.find((course) => course.id === section?.courseId)
   const [organizationId, setOrganizationId] = useState(
     section?.organizationId ??
       initialCourse?.organizationId ??
       organizationOptions[0]?.id ??
       ""
   )
-  const [campusId, setCampusId] = useState(
-    section?.campusId ?? initialCourse?.campusId ?? ""
+  const [campusChoice, setCampusChoice] = useState(
+    section?.id ? section.campusId ?? "" : initialCourse?.campusId ?? ""
   )
+  const [yearChoice, setYearChoice] = useState(section?.academicYearId ?? "")
+  const [termId, setTermId] = useState(section?.termId ?? "")
+  const [gradeId, setGradeId] = useState(section?.gradeLevelId ?? "")
+  const [homeroomId, setHomeroomId] = useState(section?.homeroomId ?? "")
   const [courseId, setCourseId] = useState(section?.courseId ?? "")
   const [deliveryMode, setDeliveryMode] = useState(
     section?.deliveryMode ?? initialCourse?.defaultDeliveryMode ?? DeliveryMode.OFFLINE
   )
   const [name, setName] = useState(section?.name ?? initialCourse?.title ?? "")
   const [sectionCode, setSectionCode] = useState(
-    section?.sectionCode ?? initialCourse?.code ?? ""
+    section?.id ? section.sectionCode ?? "" : initialCourse?.code ?? ""
   )
-  const scopedCampusOptions = useMemo(
-    () => campusOptions.filter((option) => option.organizationId === organizationId),
-    [campusOptions, organizationId]
-  )
-  const scopedCourseOptions = useMemo(
-    () =>
-      courseOptions.filter(
-        (option) =>
-          option.organizationId === organizationId &&
-          (!campusId || !option.campusId || option.campusId === campusId)
-      ),
-    [campusId, courseOptions, organizationId]
-  )
-  const scopedAcademicYearOptions = useMemo(
-    () =>
-      academicYearOptions.filter(
-        (option) =>
-          option.organizationId === organizationId &&
-          (!campusId || !option.campusId || option.campusId === campusId)
-      ),
-    [academicYearOptions, campusId, organizationId]
-  )
-  const scopedTermOptions = useMemo(
-    () =>
-      termOptions.filter(
-        (option) =>
-          option.organizationId === organizationId &&
-          (!campusId || !option.campusId || option.campusId === campusId)
-      ),
-    [campusId, organizationId, termOptions]
-  )
-  const scopedGradeLevelOptions = useMemo(
-    () =>
-      gradeLevelOptions.filter(
-        (option) =>
-          option.organizationId === organizationId &&
-          (!campusId || !option.campusId || option.campusId === campusId)
-      ),
-    [campusId, gradeLevelOptions, organizationId]
-  )
-  const scopedHomeroomOptions = useMemo(
-    () =>
-      homeroomOptions.filter(
-        (option) =>
-          option.organizationId === organizationId &&
-          (!campusId || !option.campusId || option.campusId === campusId)
-      ),
-    [campusId, homeroomOptions, organizationId]
-  )
+  const scopedCampusOptions = campusOptions.filter(option => option.organizationId === organizationId)
+  const allowSchoolWide = organizationOptions.find(item => item.id === organizationId)?.allowSchoolWide
+  const campusId = !allowSchoolWide && scopedCampusOptions.length === 1 ? scopedCampusOptions[0].id : campusChoice
+  const inScope = (item: ScopedOption) => item.organizationId === organizationId &&
+    (!item.campusId || item.campusId === campusId)
+  const scopedCourseOptions = courseOptions.filter(inScope)
+  const scopedAcademicYearOptions = academicYearOptions.filter(inScope)
+  const academicYearId = yearChoice || scopedAcademicYearOptions[0]?.id || ""
+  const scopedTermOptions = termOptions.filter(item => inScope(item) && item.academicYearId === academicYearId)
+  const scopedGradeLevelOptions = gradeLevelOptions.filter(inScope)
+  const scopedHomeroomOptions = homeroomOptions.filter(inScope)
+
+  // Keep linked IDs until the user explicitly resolves a stale or out-of-scope choice.
+  // A browser otherwise selects the first available option and silently clears data.
+  const invalid = (id: string, options: SelectOption[]) => Boolean(id && !options.some(item => item.id === id))
+  const badYear = invalid(academicYearId, scopedAcademicYearOptions)
+  const badTerm = invalid(termId, scopedTermOptions)
+  const badGrade = invalid(gradeId, scopedGradeLevelOptions)
+  const badHomeroom = invalid(homeroomId, scopedHomeroomOptions)
+  const badSubject = invalid(courseId, scopedCourseOptions)
+  const blocked = badYear || badTerm || badGrade || badHomeroom || badSubject
 
   function handleOrganizationChange(value: string) {
     setOrganizationId(value)
-    if (
-      !campusOptions.some(
-        (option) => option.id === campusId && option.organizationId === value
-      )
-    ) {
-      setCampusId("")
-    }
-    if (
-      !courseOptions.some(
-        (option) => option.id === courseId && option.organizationId === value
-      )
-    ) {
-      setCourseId("")
-    }
-  }
-
-  function handleCampusChange(value: string) {
-    setCampusId(value)
-    if (
-      !courseOptions.some(
-        (option) =>
-          option.id === courseId &&
-          option.organizationId === organizationId &&
-          (!value || !option.campusId || option.campusId === value)
-      )
-    ) {
-      setCourseId("")
-    }
+    setCampusChoice("")
   }
 
   function handleCourseChange(nextCourseId: string) {
@@ -171,20 +117,23 @@ export function ClassSectionClientForm({
     const course = courseOptions.find((item) => item.id === nextCourseId)
     if (!course) return
 
-    setOrganizationId(course.organizationId)
-    setCampusId(course.campusId ?? "")
     setDeliveryMode(course.defaultDeliveryMode)
     setName(course.title)
     setSectionCode(course.code ?? "")
   }
 
   return (
-    <FormCard title={section ? "Edit class section" : "Create class section"}>
+    <FormCard title={section?.id ? "Edit class" : "Class details"}>
       <form
         action={saveClassSection}
-        className="space-y-3"
+        onSubmit={event => { if (blocked) event.preventDefault() }}
+        className="space-y-3 [&_select]:h-11 [&_input]:h-11 [&_input]:min-w-0 [&_select]:min-w-0"
       >
         <input name="id" type="hidden" value={section?.id ?? ""} />
+        {blocked && <p role="alert" id="class-scope-warning" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
+          {badTerm && "The selected term does not match this school, campus or academic year. "}
+          Choose a valid value for each field marked “Check” before saving. Choose None to clear an optional field.
+        </p>}
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <label className="grid min-w-0 gap-1 text-sm">
             <span className="font-medium">Organization</span>
@@ -207,10 +156,11 @@ export function ClassSectionClientForm({
             <select
               className="h-8 min-w-0 rounded-lg border border-input bg-background px-2 text-sm"
               name="campusId"
-              onChange={(event) => handleCampusChange(event.target.value)}
+              onChange={(event) => setCampusChoice(event.target.value)}
+              required={!allowSchoolWide}
               value={campusId}
             >
-              <option value="">None</option>
+              <option value="" disabled={!allowSchoolWide}>{allowSchoolWide ? "Organization-wide" : "Choose campus"}</option>
               {scopedCampusOptions.map((option) => (
                 <option key={option.id} value={option.id}>
                   {option.label}
@@ -218,64 +168,51 @@ export function ClassSectionClientForm({
               ))}
             </select>
           </label>
-          <label className="grid min-w-0 gap-1 text-sm">
-            <span className="font-medium">Academic year</span>
-            <select
-              className="h-8 min-w-0 rounded-lg border border-input bg-background px-2 text-sm disabled:text-muted-foreground"
-              name="academicYearId"
-              defaultValue={section?.academicYearId ?? ""}
-              disabled={scopedAcademicYearOptions.length === 0}
-            >
-              {scopedAcademicYearOptions.length === 0 ? (
-                <option value="">No academic years available</option>
-              ) : (
-                scopedAcademicYearOptions.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.label}
-                  </option>
-                ))
-              )}
-            </select>
-          </label>
-          <AdminSelect
+          <ClassChoice
+            label="Academic year"
+            name="academicYearId"
+            options={scopedAcademicYearOptions}
+            value={academicYearId}
+            onChange={setYearChoice}
+            invalid={badYear}
+            empty={scopedAcademicYearOptions.length ? null : "Use default academic year"}
+          />
+          <ClassChoice
             label="Term"
             name="termId"
             options={scopedTermOptions}
-            defaultValue={section?.termId}
+            value={termId}
+            onChange={setTermId}
+            invalid={badTerm}
           />
         </div>
 
         <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <label className="grid min-w-0 gap-1 text-sm">
-            <span className="font-medium">Course</span>
-            <select
-              className="h-8 min-w-0 rounded-lg border border-input bg-background px-2 text-sm"
-              name="courseId"
-              onChange={(event) => handleCourseChange(event.target.value)}
-              required
-              value={courseId}
-            >
-              <option value="" disabled>
-                Select a course
-              </option>
-              {scopedCourseOptions.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <AdminSelect
+          <ClassChoice
+            label="Subject"
+            name="courseId"
+            options={scopedCourseOptions}
+            value={courseId}
+            onChange={handleCourseChange}
+            invalid={badSubject}
+            empty="Select a subject"
+            required
+          />
+          <ClassChoice
             label="Grade level"
             name="gradeLevelId"
             options={scopedGradeLevelOptions}
-            defaultValue={section?.gradeLevelId}
+            value={gradeId}
+            onChange={setGradeId}
+            invalid={badGrade}
           />
-          <AdminSelect
+          <ClassChoice
             label="Homeroom"
             name="homeroomId"
             options={scopedHomeroomOptions}
-            defaultValue={section?.homeroomId}
+            value={homeroomId}
+            onChange={setHomeroomId}
+            invalid={badHomeroom}
           />
           <label className="grid min-w-0 gap-1 text-sm">
             <span className="font-medium">Title</span>
@@ -322,10 +259,41 @@ export function ClassSectionClientForm({
             placeholder="Example: 24"
           />
           <div className="flex items-end">
-            <SubmitButton />
+            <SaveClassButton blocked={blocked} />
           </div>
         </div>
       </form>
     </FormCard>
   )
+}
+
+function ClassChoice({
+  label, name, options, value, onChange, invalid, empty = "None", required = false,
+}: {
+  label: string
+  name: string
+  options: SelectOption[]
+  value: string
+  onChange: (id: string) => void
+  invalid: boolean
+  empty?: string | null
+  required?: boolean
+}) {
+  return (
+    <label className="grid min-w-0 gap-1 text-sm">
+      <span className="font-medium">{label}</span>
+      <select className="rounded-lg border border-input bg-background px-2 text-sm aria-invalid:border-red-700"
+        name={name} value={value} onChange={event => onChange(event.target.value)} required={required}
+        aria-invalid={invalid} aria-describedby={invalid ? "class-scope-warning" : undefined}>
+        {invalid && <option value={value} disabled>Check {label.toLowerCase()}</option>}
+        {empty && <option value="" disabled={required}>{empty}</option>}
+        {options.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+      </select>
+    </label>
+  )
+}
+
+function SaveClassButton({ blocked }: { blocked: boolean }) {
+  const { pending } = useFormStatus()
+  return <Button type="submit" disabled={pending || blocked}>{pending ? "Saving…" : "Save"}</Button>
 }
