@@ -47,6 +47,9 @@ function isAllowedSchoolAdminPath(pathname: string) {
     pathname === "/admin/attendance/today" ||
     pathname === "/admin/files" ||
     pathname.startsWith("/admin/files/") ||
+    pathname === "/admin/classes" ||
+    pathname === "/admin/classes/student/new" ||
+    /^\/admin\/classes\/[^/]+\/enroll(?:\/new)?$/.test(pathname) ||
     pathname === "/admin/courses" ||
     pathname.startsWith("/admin/courses/") ||
     pathname === "/admin/class-sections" ||

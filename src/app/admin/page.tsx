@@ -6,6 +6,7 @@ import type { ReactNode } from "react"
 import { Prisma, UserRole } from "@prisma/client"
 
 import { Card, CardContent, CardTitle } from "@/components/ui/card"
+import { Button } from "@/components/ui/button"
 import { getPrismaClient } from "@/lib/prisma"
 import {
   getAcademicYearWhereForAdmin,
@@ -160,10 +161,15 @@ export default async function AdminPage({
 
   return (
     <div className="mx-auto w-full max-w-[1600px] space-y-6">
-      <AdminPageHeader
-        title={`Welcome back, ${admin.user.name ?? "there"}`}
-        description="Start with academic years, terms, courses, and class sections."
-      />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <AdminPageHeader
+          title={`Welcome back, ${admin.user.name ?? "there"}`}
+          description="Start with academic years, terms, courses, and class sections."
+        />
+        {canFilterOrganizations && <Button asChild>
+          <Link href={`/admin/classes/new${organizationQuery}`}>Create class</Link>
+        </Button>}
+      </div>
       {selectedOrganization ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm">
           <span className="font-medium text-primary">

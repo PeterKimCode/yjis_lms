@@ -21,6 +21,7 @@ import {
 } from "@/modules/admin/access"
 import { adminRoles, hasSuperAdminRole } from "@/modules/admin/scope-rules"
 import { externalStatusFilter } from "@/modules/admin/enrollment-update"
+import { reserveLoginId } from "@/modules/admin/login-availability"
 import { isSelectableUserRole } from "@/modules/admin/role-options"
 import type { AdminFormState } from "@/modules/admin/form-state"
 import { writeAuditLog } from "@/modules/audit/service"
@@ -355,17 +356,6 @@ export async function saveUser(formData: FormData) {
 
   if (!id && password.length < 8) throw new Error("Password must be at least 8 characters.")
   const passwordData = password ? { passwordHash: await hashPassword(password) } : {}
-  const duplicateLoginUser = await prisma.user.findFirst({
-    where: {
-      email: userValues.email,
-      ...(id ? { id: { not: id } } : {}),
-    },
-    select: { id: true },
-  })
-
-  if (duplicateLoginUser) {
-    throw new Error("This login ID is already used by another user.")
-  }
 
   if (campusId) {
     const campus = await prisma.campus.findUnique({
@@ -406,6 +396,9 @@ export async function saveUser(formData: FormData) {
   }
 
   const user = await prisma.$transaction(async (tx) => {
+    if (!await reserveLoginId(tx, userValues.email, id)) {
+      throw new Error("This login ID is already used by another user.")
+    }
     const saved = id
       ? await tx.user.update({
           where: { id },

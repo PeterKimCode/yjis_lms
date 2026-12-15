@@ -231,13 +231,8 @@ function getDashboardHref(roles: string[]) {
 }
 
 function getClassHref(roles: string[]) {
-  if (
-    roles.some((role) =>
-      ["SUPER_ADMIN", "ORG_ADMIN", "SCHOOL_ADMIN", "ACADEMIC_STAFF"].includes(
-        role
-      )
-    )
-  ) {
+  if (roles.includes("SUPER_ADMIN") || roles.includes("SCHOOL_ADMIN")) return "/admin/classes"
+  if (roles.includes("ORG_ADMIN") || roles.includes("ACADEMIC_STAFF")) {
     return "/admin/class-sections"
   }
   if (roles.some((role) => ["INSTRUCTOR", "HOMEROOM_TEACHER"].includes(role))) {

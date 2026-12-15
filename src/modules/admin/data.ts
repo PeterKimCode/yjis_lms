@@ -304,7 +304,30 @@ export async function getClassSectionDetailForAdmin(classSectionId: string) {
     (section) => section.id === classSectionId
   )
 
-  return classSection ? { ...admin, classSection } : null
+  if (!classSection) return null
+
+  // A campus class may reference a school-wide course and calendar. Keep
+  // those exact values in the editor without opening up the school's catalog.
+  const { course, term, academicYearId, organizationId } = classSection
+  if (!course.campusId && course.organizationId === organizationId &&
+      !admin.courses.some(c => c.id === course.id)) {
+    admin.courses.push({ ...course, campus: null, organization: classSection.organization })
+  }
+  if (term && !term.campusId && term.organizationId === organizationId &&
+      !admin.termOptions.some(t => t.id === term.id)) {
+    admin.termOptions.push({ id: term.id, organizationId, label: term.name, campusId: null })
+  }
+  if (!admin.academicYears.some(y => y.id === academicYearId)) {
+    const year = await getPrismaClient().academicYear.findFirst({
+      where: { id: academicYearId, organizationId, campusId: null },
+      include: { organization: true, campus: true },
+    })
+    if (year) {
+      admin.academicYears.push(year)
+      admin.academicYearOptions.push({ id: year.id, organizationId, label: year.name, campusId: null })
+    }
+  }
+  return { ...admin, classSection }
 }
 
 export async function getHomeroomDetailForAdmin(homeroomId: string) {

@@ -64,7 +64,7 @@ export async function SchoolAdminOverview({ admin, requestedScope }: { admin: Ad
         <h2 id="school-overview-totals" className="border-b border-input pb-3 text-xl font-semibold">School records</h2>
         <OverviewRow label="Users" detail={`${users} accounts`} href="/admin/users?role=STUDENT" action="Find student" />
         <OverviewRow label="Courses" detail={`${courses} courses`} href="/admin/courses" />
-        <OverviewRow label="Class sections" detail={`${classes} classes`} href="/admin/class-sections" />
+        <OverviewRow label="Classes" detail={`${classes} classes in total`} href="/admin/classes" action="Enroll students" />
         <OverviewRow label="Academic years" detail={String(yearCount)} />
       </section>
     </div>

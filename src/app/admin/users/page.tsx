@@ -140,7 +140,12 @@ export default async function UsersPage({
           <Button asChild variant="outline" className="min-h-11">
             <Link href="/admin">{isSchoolAdminOnly ? "School overview" : "Overview"}</Link>
           </Button>
-          <Button asChild className="min-h-11"><a href="#create-user">Create user</a></Button>
+          {(canManageAdminRoles || isSchoolAdminOnly) && (
+            <Button asChild>
+              <Link href={`/admin/classes/student/new?fromUsers=1${query.size ? `&${query}` : ""}`}>New student</Link>
+            </Button>
+          )}
+          <Button asChild variant={canManageAdminRoles || isSchoolAdminOnly ? "outline" : "default"}><a href="#create-user">Create user</a></Button>
         </div>
       </div>
       <UserFilters
