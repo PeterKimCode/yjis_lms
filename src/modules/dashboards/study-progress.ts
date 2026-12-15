@@ -31,6 +31,11 @@ export function studyProgress(enrollment: Enrollment, now: Date) {
   return {
     id: section.id, name: section.name, timeZone: section.organization.timezone,
     active: enrollment.status === "ENROLLED",
+    subject: section.course?.title,
+    year: section.academicYear?.name,
+    term: section.term?.name,
+    school: section.organization.name,
+    campus: section.campus?.name,
     teachers: section.instructors.map(({ instructor }) => instructor.name || instructor.email).filter(Boolean).join(", "),
     href: `/student/classes/${section.id}`,
     current, completed, total: lessons.length,

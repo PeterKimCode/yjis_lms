@@ -4,30 +4,30 @@ import type { Prisma } from "@prisma/client"
 import { getPrismaClient } from "@/lib/prisma"
 import { requireAnyRole } from "@/modules/auth/permissions"
 import { canReview, reviewScope } from "@/modules/catalog/rules"
-import { getCampusWhereForAdmin, getOrganizationWhereForAdmin } from "./access"
+import {
+  getCampusWhereForAdmin, getGradeLevelWhereForAdmin, getHomeroomWhereForAdmin,
+  getOrganizationWhereForAdmin, isSuperAdmin, requireAdmin,
+} from "./access"
+import { canAccessAdminScope } from "./scope-rules"
+import { getSelectableUserRoles } from "./role-options"
 import type {
   QuickClass,
   QuickEnrollmentData,
   QuickEnrollmentFilters,
   QuickSchool,
-  QuickStudentOptions,
+  UserCreationOptions,
 } from "./quick-enrollment-types"
 
 type Admin = Awaited<ReturnType<typeof requireAnyRole>>
 type Section = Pick<QuickClass, "id" | "organizationId" | "campusId">
 
-export async function getQuickSchools(admin: Admin): Promise<QuickSchool[]> {
-  // Other assignments on the same account must not extend school admin access.
-  const scoped = {
-    ...admin,
-    roleAssignments: admin.roleAssignments.filter(a => a.role === "SCHOOL_ADMIN" || a.role === "SUPER_ADMIN"),
-  }
+async function getCreationSchools(admin: Admin): Promise<QuickSchool[]> {
   const schools = await getPrismaClient().organization.findMany({
-    where: { ...getOrganizationWhereForAdmin(scoped), isActive: true },
+    where: { ...getOrganizationWhereForAdmin(admin), isActive: true },
     select: {
       id: true, name: true,
       campuses: {
-        where: { ...getCampusWhereForAdmin(scoped), isActive: true },
+        where: { ...getCampusWhereForAdmin(admin), isActive: true },
         select: { id: true, name: true },
         orderBy: [{ name: "asc" }, { id: "asc" }],
       },
@@ -36,7 +36,7 @@ export async function getQuickSchools(admin: Admin): Promise<QuickSchool[]> {
   })
   return schools.map(school => ({
     ...school,
-    allowSchoolWide: canReview(admin.roleAssignments, { organizationId: school.id, campusId: null }),
+    allowSchoolWide: canAccessAdminScope(admin.roleAssignments, { organizationId: school.id, campusId: null }),
   })).filter(school => school.allowSchoolWide || school.campuses.length)
 }
 
@@ -224,21 +224,39 @@ export async function getQuickEnrollment(
   }
 }
 
-export async function getQuickStudentOptions(sectionId?: string): Promise<QuickStudentOptions | null> {
-  const admin = await requireAnyRole(["SUPER_ADMIN", "SCHOOL_ADMIN"])
+export async function getUserCreationOptions(source: "users" | "classes", sectionId?: string): Promise<UserCreationOptions | null> {
+  const admin = await requireAdmin()
+  // Scope the class shortcut only to school administrators, including for multi-role accounts.
+  const reviewers = admin.roleAssignments.filter(a => a.role === "SCHOOL_ADMIN" || a.role === "SUPER_ADMIN")
+  const canEnroll = reviewers.length > 0
+  if (source === "classes" && !canEnroll) return null
+  const scope = source === "classes" ? { ...admin, roleAssignments: reviewers } : admin
   const db = getPrismaClient()
-  const [schools, rows] = await Promise.all([
-    getQuickSchools(admin),
-    db.classSection.findMany({
+  const placement = {
+    id: true, name: true, organizationId: true, campusId: true,
+    campus: { select: { name: true } }, academicYear: { select: { name: true } },
+  } as const
+  const [schools, grades, homerooms, rows] = await Promise.all([
+    getCreationSchools(scope),
+    db.gradeLevel.findMany({
+      where: getGradeLevelWhereForAdmin(scope), select: placement, orderBy: [{ sequence: "asc" }, { name: "asc" }],
+    }),
+    db.homeroom.findMany({
+      where: getHomeroomWhereForAdmin(scope), select: { ...placement, gradeLevelId: true }, orderBy: { name: "asc" },
+    }),
+    canEnroll ? db.classSection.findMany({
       where: { ...getQuickClassWhere(admin), id: sectionId },
       select: quickClassSelect,
       orderBy: [{ name: "asc" }, { createdAt: "desc" }, { id: "asc" }],
-    }),
+    }) : [],
   ])
+  const roles: UserCreationOptions["roles"] = source === "classes" ? ["STUDENT"]
+    : getSelectableUserRoles({ canManageAdminRoles: isSuperAdmin(admin) })
+  const common = { grades, homerooms, roles, canEnroll }
   if (sectionId !== undefined) {
     if (!rows.length || !hasQuickInstructor(rows[0])) return null
     const section = toQuickClass(rows[0])
-    return { section, classes: [], schools: schools.filter(s => s.id === section.organizationId) }
+    return { ...common, section, classes: [], schools: schools.filter(s => s.id === section.organizationId) }
   }
-  return { section: null, classes: rows.filter(hasQuickInstructor).map(toQuickClass), schools }
+  return { ...common, section: null, classes: rows.filter(hasQuickInstructor).map(toQuickClass), schools }
 }

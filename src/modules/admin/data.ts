@@ -3,6 +3,7 @@ import "server-only"
 import { Prisma, UserRole } from "@prisma/client"
 
 import { getPrismaClient } from "@/lib/prisma"
+import { availableStudentWhere } from "./quick-enrollment-data"
 import {
   getAcademicYearWhereForAdmin,
   getCampusWhereForAdmin,
@@ -68,7 +69,7 @@ export async function getAdminData() {
   }
 }
 
-export async function getAcademicSetupOptions() {
+export async function getAcademicSetupOptions(forClassId?: string) {
   const admin = await getAdminData()
   const prisma = getPrismaClient()
 
@@ -179,6 +180,11 @@ export async function getAcademicSetupOptions() {
       }),
     ])
 
+  const target = forClassId ? classSections.find(section => section.id === forClassId) : null
+  const inTeachingScope = (scope: { organizationId: string; campusId: string | null }) =>
+    !target || (scope.organizationId === target.organizationId && (!target.campusId || scope.campusId === target.campusId))
+  const teachingRoles: UserRole[] = [UserRole.INSTRUCTOR, UserRole.HOMEROOM_TEACHER, UserRole.ACADEMIC_STAFF]
+
   return {
     ...admin,
     academicYears,
@@ -194,33 +200,21 @@ export async function getAcademicSetupOptions() {
       organizationId: user.organizationId,
     })),
     instructorOptions: users
-      .filter((user) =>
-        Boolean(user.instructorProfile) ||
-        user.roleAssignments.some((assignment) =>
-          ([
-            UserRole.INSTRUCTOR,
-            UserRole.HOMEROOM_TEACHER,
-            UserRole.ACADEMIC_STAFF,
-          ] as UserRole[]).includes(assignment.role)
-        )
-      )
-      .map((user) => {
+      .flatMap((user) => {
+        const profile = user.instructorProfile && inTeachingScope(user.instructorProfile) ? user.instructorProfile : null
         const roleScope = user.roleAssignments.find((assignment) =>
-          ([
-            UserRole.INSTRUCTOR,
-            UserRole.HOMEROOM_TEACHER,
-            UserRole.ACADEMIC_STAFF,
-          ] as UserRole[]).includes(assignment.role)
+          teachingRoles.includes(assignment.role) && inTeachingScope(assignment)
         )
+        if (!profile && !roleScope) return []
 
         return {
           id: user.id,
           label: `${user.name}${user.email ? ` (${user.email})` : ""}`,
           organizationId:
-            user.instructorProfile?.organizationId ??
+            profile?.organizationId ??
             roleScope?.organizationId ??
             user.organizationId,
-          campusId: user.instructorProfile?.campusId ?? roleScope?.campusId ?? null,
+          campusId: profile?.campusId ?? roleScope?.campusId ?? null,
         }
       }),
     studentOptions: users
@@ -299,7 +293,7 @@ export async function getAcademicSetupOptions() {
 }
 
 export async function getClassSectionDetailForAdmin(classSectionId: string) {
-  const admin = await getAcademicSetupOptions()
+  const admin = await getAcademicSetupOptions(classSectionId)
   const classSection = admin.classSections.find(
     (section) => section.id === classSectionId
   )
@@ -331,6 +325,16 @@ export async function getClassSectionDetailForAdmin(classSectionId: string) {
   // the homeroom enrollment picker must keep its original campus scope.
   const editor = { ...admin }
   const db = getPrismaClient()
+  // Super admins see all schools in setup, but the roster is for this class only.
+  const eligible = await db.user.findMany({
+    where: { AND: [getUserWhereForAdmin(admin.user), availableStudentWhere(classSection)] },
+    select: { id: true },
+  })
+  const eligibleIds = new Set(eligible.map(student => student.id))
+  admin.studentOptions = admin.studentOptions.filter(student => eligibleIds.has(student.id))
+  const belongsHere = (item: { organizationId: string; campusId: string | null }) =>
+    item.organizationId === organizationId && (!classSection.campusId || item.campusId === classSection.campusId)
+  admin.homeroomOptions = admin.homeroomOptions.filter(belongsHere)
   const { gradeLevelId, homeroomId } = classSection
   if (gradeLevelId && !admin.gradeLevelOptions.some(g => g.id === gradeLevelId)) {
     const grade = await db.gradeLevel.findFirst({

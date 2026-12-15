@@ -17,12 +17,14 @@
 
 | 내 역할 | 시작할 메뉴 |
 | --- | --- |
-| Super Admin | `Users`, `Classes`, `Academic setup` |
-| School Admin | `Users`, `Classes` |
+| Super Admin | `Classes`에서 수업 개설, `Academic Calendar`에서 학년도·학기 관리 |
+| School Admin | `Users → Create user`에서 계정 생성, `Classes → Enroll students`에서 학생 등록 |
 | Academic Staff | 허용된 학교·캠퍼스의 `Users`, `Classes`, 학사 메뉴 |
-| Instructor | `Classes` → 담당 수업 |
-| Student | `Classes` → 듣는 수업 |
-| Parent | `Linked students` → 자녀 이름의 `Open` |
+| Instructor | `Overview → Classes`에서 수업을 검색하고 출석·채점 메뉴 선택 |
+| Student | `Overview → My classes`에서 수업을 검색하고 수업 이름 선택 |
+| Parent | `Family overview`에서 자녀 이름 선택 → 출석·과제·성적 확인 |
+
+학생과 교수의 첫 화면에 수업 목록 대신 위젯이 보이면 **Show class list**를 누르세요. 학부모는 자녀별 화면에서 **Contact teacher**로 문의할 수 있습니다.
 
 권한에 따라 메뉴가 다릅니다. 학교 관리자는 Super Admin을 수정할 수 없으며 가족 연결은 권한 있는 관리자에게 요청합니다. 본인 역할의 [PDF 매뉴얼 목록](../../README.md#쉬운-한국어-pdf-매뉴얼)을 선택하세요.
 
@@ -84,7 +86,7 @@
 
 ## 새 수업을 신청하려면
 
-학생은 Browse classes에서 학교·수업을 찾고 Apply for class를 누릅니다. PENDING은 승인 대기이며 Cancel application으로 취소할 수 있습니다. 승인 알림을 받은 뒤 Classes에서 수업을 엽니다. 거절되면 사유를 확인하고 다시 신청할 수 있습니다.
+학생은 Browse classes에서 학교·수업을 찾고 Apply for class를 누릅니다. PENDING은 승인 대기이며 Cancel application으로 취소할 수 있습니다. 승인 알림을 받은 뒤 Overview의 My classes에서 수업을 엽니다. 거절되면 사유를 확인하고 다시 신청할 수 있습니다.
 
 ## 관리자가 모집·공지를 열려면
 

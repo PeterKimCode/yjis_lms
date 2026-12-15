@@ -8,7 +8,6 @@ export default function InstructorLayout({ children }: { children: ReactNode }) 
       description="Teaching tools, class operations, and communication."
       links={[
         { href: "/instructor", label: "Overview" },
-        { href: "/instructor/classes", label: "Classes" },
         { href: "/messages", label: "Messages" },
         { href: "/notifications", label: "Notifications" },
       ]}

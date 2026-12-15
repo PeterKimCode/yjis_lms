@@ -28,7 +28,7 @@ export function RoleSidebarNav({ classLinks, links, messageLinks, title, tone, u
           const active = href.startsWith("/student/tasks?")
             ? pathname === "/student/tasks" && href === `/student/tasks?kind=${query.get("kind")}`
             : pathname === href || (href !== home && pathname.startsWith(`${href}/`))
-          const Icon = href === home ? House : href.endsWith("/classes") ? GraduationCap :
+          const Icon = href === home ? House :
             href === "/student/catalog" ? Search : href.endsWith("/school-attendance") ? CalendarCheck :
             href.endsWith("kind=assignments") ? NotebookPen : href.endsWith("kind=quizzes") ? ClipboardList :
             href.startsWith("/parent/students/") ? UserRound : Layers
@@ -42,6 +42,10 @@ export function RoleSidebarNav({ classLinks, links, messageLinks, title, tone, u
         })}
         {!compact && classLinks.length > 0 && (
           <div role="group" aria-label="Class shortcuts" className="mt-3 grid grid-cols-1 gap-1 border-t border-sidebar-border pt-3">
+            <Link href={`${home}#classes`} onClick={close} className="workspace-link">
+              <GraduationCap aria-hidden className="size-5 shrink-0" />
+              {tone === "student" ? "My classes" : "Classes"}
+            </Link>
             {classLinks.map(link => {
               const active = pathname === link.href || pathname.startsWith(`${link.href}/`)
               return <Link key={link.id} href={link.href} onClick={close} aria-current={active ? "page" : undefined}

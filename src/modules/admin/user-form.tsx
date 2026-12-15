@@ -10,7 +10,7 @@ import { ActionFeedback } from "@/components/action-feedback"
 import { saveUserWithState } from "@/modules/admin/actions"
 import { initialAdminFormState } from "@/modules/admin/form-state"
 import { adminRoles } from "@/modules/admin/scope-rules"
-import { getSelectableUserRoles } from "@/modules/admin/role-options"
+import { getSelectableUserRoles, roleName } from "@/modules/admin/role-options"
 import {
   AdminSelect,
   Field,
@@ -56,14 +56,14 @@ export function UserForm({
   campusOptions: ScopedOption[]
   gradeLevelOptions: ScopedOption[]
   homeroomOptions: ScopedOption[]
-  user?: AdminUserFormValue
+  user: AdminUserFormValue
 }) {
   const [state, formAction, pending] = useActionState(
     saveUserWithState,
     initialAdminFormState
   )
   const passwordId = useId()
-  const primaryRole = user?.roleAssignments[0]
+  const primaryRole = user.roleAssignments[0]
   const selectableRoles = useMemo(
     () => getSelectableUserRoles({ canManageAdminRoles }),
     [canManageAdminRoles]
@@ -72,7 +72,7 @@ export function UserForm({
   const [role, setRole] = useState<UserRole>(initialRole)
   const roleLocked = !!primaryRole && !canManageAdminRoles && adminRoles.includes(primaryRole.role)
   const [organizationId, setOrganizationId] = useState(
-    primaryRole?.organizationId ?? user?.organizationId ?? organizationOptions[0]?.id ?? ""
+    primaryRole?.organizationId ?? user.organizationId
   )
   const [campusId, setCampusId] = useState(primaryRole?.campusId ?? "")
   const isStudent = role === UserRole.STUDENT
@@ -107,12 +107,12 @@ export function UserForm({
   }
 
   return (
-    <FormCard title={user ? "Edit user" : "Create user"}>
+    <FormCard title="Edit user">
       <div className="mb-3">
-        <ActionFeedback closeOnSuccess={Boolean(user)} state={state} />
+        <ActionFeedback closeOnSuccess state={state} />
       </div>
       <form action={formAction} className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        <input name="id" type="hidden" value={user?.id ?? ""} />
+        <input name="id" type="hidden" value={user.id} />
         <input name="expectedPrimaryRole" type="hidden" value={primaryRole?.role ?? ""} />
         {roleLocked ? <input name="role" type="hidden" value={role} /> : null}
         <label className="grid min-w-0 gap-1 text-sm">
@@ -147,17 +147,17 @@ export function UserForm({
             ))}
           </select>
         </label>
-        <Field label="Name" name="name" defaultValue={user?.name} required />
+        <Field label="Name" name="name" defaultValue={user.name} required />
         <Field
           label="Login ID"
           name="email"
           type="text"
-          defaultValue={user?.email}
+          defaultValue={user.email}
           required
         />
         <div className="grid min-w-0 gap-1 text-sm">
-          <label className="font-medium" htmlFor={passwordId}>{user ? "New password" : "Password"}</label>
-          <PasswordInput id={passwordId} name="password" autoComplete="new-password" required={!user} />
+          <label className="font-medium" htmlFor={passwordId}>New password</label>
+          <PasswordInput id={passwordId} name="password" autoComplete="new-password" minLength={8} />
         </div>
         <label className="grid min-w-0 gap-1 text-sm">
           <span className="font-medium">Role</span>
@@ -171,7 +171,7 @@ export function UserForm({
             {(primaryRole && !(selectableRoles as readonly UserRole[]).includes(primaryRole.role)
               ? [primaryRole.role, ...selectableRoles] : selectableRoles).map((item) => (
               <option key={item} value={item}>
-                {item}
+                {roleName(item)}
               </option>
             ))}
           </select>
@@ -185,9 +185,9 @@ export function UserForm({
               options={scopedGradeLevelOptions}
               defaultValue={
                 scopedGradeLevelOptions.some(
-                  (option) => option.id === user?.studentProfile?.currentGradeLevelId
+                  (option) => option.id === user.studentProfile?.currentGradeLevelId
                 )
-                  ? user?.studentProfile?.currentGradeLevelId
+                  ? user.studentProfile?.currentGradeLevelId
                   : null
               }
             />
@@ -198,29 +198,29 @@ export function UserForm({
               options={scopedHomeroomOptions}
               defaultValue={
                 scopedHomeroomOptions.some(
-                  (option) => option.id === user?.studentProfile?.homeroomId
+                  (option) => option.id === user.studentProfile?.homeroomId
                 )
-                  ? user?.studentProfile?.homeroomId
+                  ? user.studentProfile?.homeroomId
                   : null
               }
             />
             <Field
               label="Student number"
               name="studentNumber"
-              defaultValue={user?.studentProfile?.studentNumber}
+              defaultValue={user.studentProfile?.studentNumber}
             />
             <Field
               label="Admission year"
               name="admissionYear"
               type="number"
-              defaultValue={user?.studentProfile?.admissionYear}
+              defaultValue={user.studentProfile?.admissionYear}
             />
           </>
         ) : null}
         <label className="flex items-end gap-2 text-sm">
           <Switch
             name="isActive"
-            defaultChecked={user?.isActive ?? true}
+            defaultChecked={user.isActive}
           />
           Active
         </label>

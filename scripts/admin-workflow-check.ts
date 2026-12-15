@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { UserRole } from "@prisma/client"
-import { externalStatusFilter } from "../src/modules/admin/enrollment-update"
+import { directEnrollmentIssue, externalStatusFilter } from "../src/modules/admin/enrollment-update"
 import { userListQuery, usersReturnHref } from "../src/modules/admin/user-list-navigation"
 
 const filters = {
@@ -24,6 +24,18 @@ const change = {
   classSectionId: "class", enrollmentId: "record", studentId: "student", status: "WITHDRAWN" as const,
 }
 const now = new Date("2026-12-13T00:00:00Z")
+const studentRole = { ...scope, role: UserRole.STUDENT, startsAt: null, endsAt: null }
+const student = { id: "learner", organizationId: scope.organizationId, isActive: true, studentProfile: null, roleAssignments: [studentRole] }
+const unplaced = { ...student, roleAssignments: [{ ...studentRole, campusId: null }] }
+assert.equal(directEnrollmentIssue(student, scope, now), null)
+assert.match(directEnrollmentIssue(unplaced, scope, now) ?? "", /Campus mismatch/)
+assert.equal(directEnrollmentIssue({ ...unplaced, studentProfile: scope }, scope, now), null)
+assert.equal(directEnrollmentIssue(unplaced, { ...scope, campusId: null }, now), null)
+assert.match(directEnrollmentIssue(student, { ...scope, campusId: "elsewhere" }, now) ?? "", /Campus mismatch/)
+assert.match(directEnrollmentIssue(student, { ...scope, organizationId: "other" }, now) ?? "", /Browse classes/)
+assert.ok(directEnrollmentIssue({ ...student, isActive: false }, scope, now))
+assert.ok(directEnrollmentIssue({ ...student, roleAssignments: [{ ...studentRole, endsAt: now }] }, scope, now))
+assert.ok(directEnrollmentIssue({ ...student, roleAssignments: [studentRole, { ...studentRole, role: UserRole.SUPER_ADMIN }] }, scope, now))
 for (const role of [UserRole.ACADEMIC_STAFF, UserRole.ORG_ADMIN, UserRole.INSTRUCTOR, UserRole.PARENT, UserRole.STUDENT]) {
   assert.equal(externalStatusFilter([{ ...scope, role }], scope, change), null)
 }

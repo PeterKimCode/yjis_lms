@@ -1,72 +1,10 @@
-import Link from "next/link"
-import type { ReactNode } from "react"
+import { redirect } from "next/navigation"
 
-import {
-  DashboardPage,
-  OpenButton,
-  SimpleTable,
-  TableCell,
-  TableRow,
-} from "@/modules/dashboards/components"
-import { getInstructorClasses } from "@/modules/dashboards/data"
-
-export const metadata = { title: "Assigned classes" }
-
-export default async function InstructorClassesPage() {
-  const { classSections } = await getInstructorClasses()
-
-  return (
-    <DashboardPage
-      title="Instructor classes"
-      description="Class sections assigned directly to you or linked to your homeroom."
-    >
-      <SimpleTable
-        empty="No assigned class sections yet."
-        headers={["Class", "Course", "Term", "Campus", "Students", "Open"]}
-      rows={classSections.map((section) => (
-        <TableRow key={section.id}>
-          <LinkedCell
-            className="font-medium"
-            href={`/instructor/classes/${section.id}`}
-          >
-            {section.name}
-          </LinkedCell>
-          <LinkedCell href={`/instructor/classes/${section.id}`}>
-            {section.course.title}
-          </LinkedCell>
-          <LinkedCell href={`/instructor/classes/${section.id}`}>
-            {section.term?.name ?? "No term"}
-          </LinkedCell>
-          <LinkedCell href={`/instructor/classes/${section.id}`}>
-            {section.campus?.name ?? "Organization-wide"}
-          </LinkedCell>
-          <LinkedCell href={`/instructor/classes/${section.id}`}>
-            {section._count.enrollments}
-          </LinkedCell>
-          <TableCell>
-            <OpenButton href={`/instructor/classes/${section.id}`} />
-          </TableCell>
-          </TableRow>
-        ))}
-      />
-    </DashboardPage>
-  )
-}
-
-function LinkedCell({
-  href,
-  children,
-  className,
-}: {
-  href: string
-  children: ReactNode
-  className?: string
-}) {
-  return (
-    <TableCell className={className}>
-      <Link className="-m-3 block p-3 hover:text-primary" href={href}>
-        {children}
-      </Link>
-    </TableCell>
-  )
+export default async function ClassesPage({ searchParams }: PageProps<"/instructor/classes">) {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(await searchParams)) {
+    if (typeof value === "string") params.set(key, value)
+    else value?.forEach(item => params.append(key, item))
+  }
+  redirect(`/instructor${params.size ? `?${params}` : ""}#classes`)
 }

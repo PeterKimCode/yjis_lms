@@ -1,3 +1,5 @@
+import type { UserRole } from "@prisma/client"
+
 export type QuickSchool = {
   id: string
   name: string
@@ -39,10 +41,23 @@ export type QuickEnrollmentData = {
   total: number
 }
 
-export type QuickStudentOptions = {
+type PlacementOption = {
+  id: string
+  name: string
+  organizationId: string
+  campusId: string | null
+  campus: { name: string } | null
+  academicYear: { name: string } | null
+}
+
+export type UserCreationOptions = {
   section: QuickClass | null
   classes: QuickClass[]
   schools: QuickSchool[]
+  roles: UserRole[]
+  canEnroll: boolean
+  grades: PlacementOption[]
+  homerooms: (PlacementOption & { gradeLevelId: string | null })[]
 }
 
 export type QuickEnrollmentResult = {

@@ -4,7 +4,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import {
   Home, GraduationCap, Users, FileText, Layers, Settings, Building2,
-  MapPin, Network, CalendarDays, CalendarRange, ListOrdered, School, ShieldCheck,
+  MapPin, Network, CalendarDays, ListOrdered, School, ShieldCheck,
   ScrollText, Megaphone, ClipboardList, CheckSquare, ListChecks,
 } from "lucide-react"
 import { adminPrimaryLinks, adminSetupLinks } from "@/modules/admin/components"
@@ -15,7 +15,7 @@ const icons = {
   Overview: Home, Classes: GraduationCap,
   Attendance: CheckSquare, Users, Files: FileText, Boards: Layers,
   "Audit Logs": ScrollText, Organizations: Building2, Campuses: MapPin,
-  Departments: Network, "Academic Years": CalendarDays, Terms: CalendarRange,
+  Departments: Network, "Academic Calendar": CalendarDays,
   "Grade Levels": ListOrdered, Homerooms: School, Policies: ShieldCheck,
   "Login notices": Megaphone, "Grades & Documents": ClipboardList,
 }

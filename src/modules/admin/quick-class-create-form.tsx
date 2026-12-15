@@ -220,7 +220,7 @@ export function QuickClassForm({ setup, schools, initialCampus, initialSubject, 
                 </option>)}
               </select>
             </label>
-            {campus && !terms.length ? <Link href="/admin/terms" className="underline sm:col-span-2">Add a term for this school or campus</Link> : null}
+            {campus && !terms.length ? <Link href={`/admin/academic-calendar?organizationId=${encodeURIComponent(setup.id)}`} className="underline sm:col-span-2">Add a term for this school or campus</Link> : null}
             {campus && !instructors.length ? <Link href="/admin/users" className="underline sm:col-span-2">Add an instructor for this school or campus</Link> : null}
             {unavailable ? <p className="text-destructive sm:col-span-2" role="alert">Check the department in <Link className="underline" href={`/admin/classes/subjects/${candidate.id}`}>Subject settings</Link>.</p> : null}
             <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2">

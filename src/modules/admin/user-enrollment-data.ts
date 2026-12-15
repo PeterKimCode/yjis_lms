@@ -3,6 +3,7 @@ import "server-only"
 import type { Prisma } from "@prisma/client"
 import { getPrismaClient } from "@/lib/prisma"
 import { getClassSectionWhereForAdmin, getUserWhereForAdmin, requireAdmin } from "./access"
+import { directEnrollmentIssue, enrollmentIdentity, pendingEnrollment } from "./enrollment-update"
 
 type Query = { page?: number; q?: string; tab?: string; sectionId?: string }
 const pageSize = 25
@@ -13,7 +14,7 @@ export async function getUserEnrollmentData(userId: string, query: Query = {}) {
   const db = getPrismaClient()
   const user = await db.user.findFirst({
     where: { AND: [getUserWhereForAdmin(admin), { id: userId }] },
-    select: { id: true, isActive: true, organizationId: true, roleAssignments: { select: { role: true } } },
+    select: enrollmentIdentity,
   })
   if (!user) return null
   const student = user.roleAssignments.some((role) => role.role === "STUDENT")
@@ -63,7 +64,7 @@ export async function getUserEnrollmentData(userId: string, query: Query = {}) {
   const page = Math.max(1, Math.min(pageCount, requestedPage))
   const students = student ? [] : await db.user.findMany({
     where: studentWhere(tab), skip: (page - 1) * pageSize, take: pageSize,
-    select: { id: true, name: true, email: true, isActive: true },
+    select: { ...enrollmentIdentity, name: true, email: true },
     orderBy: [{ name: "asc" }, { id: "asc" }],
   })
   const sections = await db.classSection.findMany({
@@ -71,7 +72,11 @@ export async function getUserEnrollmentData(userId: string, query: Query = {}) {
     ...(student ? { skip: (page - 1) * pageSize, take: pageSize } : {}),
     orderBy: [{ name: "asc" }, { id: "asc" }],
     select: {
-      id: true, name: true, sectionCode: true, capacity: true,
+      id: true, organizationId: true, campusId: true, name: true, sectionCode: true, capacity: true,
+      enrollmentRequests: {
+        where: { status: "PENDING", studentId: student ? user.id : { in: students.map(item => item.id) } },
+        select: { studentId: true },
+      },
       course: { select: { title: true } }, campus: { select: { name: true } },
       term: { select: { name: true } }, gradeLevel: { select: { name: true } },
       instructors: { select: { instructor: { select: { name: true } } } },
@@ -95,6 +100,8 @@ export async function getUserEnrollmentData(userId: string, query: Query = {}) {
     page, pageCount, total, tabCounts, tab, q, sectionId, sectionOptions, subjectActive: user.isActive,
     sections: sections.map((section) => ({
       id: section.id, name: section.name, code: section.sectionCode ?? "-",
+      issue: student && (directEnrollmentIssue(user, section) ||
+        (section.enrollmentRequests.length ? pendingEnrollment : null)) || null,
       course: section.course.title, campus: section.campus?.name ?? "Organization-wide",
       term: section.term?.name ?? "-", grade: section.gradeLevel?.name ?? "-",
       teachers: section.instructors.map((assignment) => assignment.instructor.name).join(", ") || "Unassigned",
@@ -103,6 +110,10 @@ export async function getUserEnrollmentData(userId: string, query: Query = {}) {
       completedLessonCount: completionCounts.get(section.id) ?? 0,
       enrollments: section.enrollments,
     })),
-    students,
+    students: students.map(item => ({
+      id: item.id, name: item.name, email: item.email, isActive: item.isActive,
+      issue: sections[0] ? directEnrollmentIssue(item, sections[0]) ||
+        (sections[0].enrollmentRequests.some(request => request.studentId === item.id) ? pendingEnrollment : null) : null,
+    })),
   }
 }

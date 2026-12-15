@@ -1,81 +1,43 @@
 import Link from "next/link"
 import { CircleAlert, CircleCheck, Clock } from "lucide-react"
-import { getPrismaClient } from "@/lib/prisma"
+import type { getParentStudentDetail } from "@/modules/dashboards/data"
 import { formatDateTimeInTimeZone } from "@/lib/timezone"
-import { Button } from "@/components/ui/button"
 import { getSubmissionStatus } from "@/modules/assignments/status"
 import { effectiveSchoolSchedule, studentCampus } from "@/modules/attendance/school-data"
-import { dailyStatuses, minuteLabel, schoolPhase, schoolTime } from "@/modules/attendance/school-rules"
+import { minuteLabel, schoolPhase, schoolTime } from "@/modules/attendance/school-rules"
 import { AttendanceBadge } from "@/modules/attendance/status-display"
 import { SchoolNotice } from "@/modules/dashboards/school-notice"
 import { AskTeacher, FamilyContact } from "./family-contact"
 
-export function ChildTabs({ students, studentId, detail = false }: {
+export function ChildTabs({ students, studentId }: {
   students: { id: string; name: string }[]
   studentId: string
-  detail?: boolean
 }) {
   return (
-    <nav className="flex flex-wrap gap-x-3 border-b" aria-label="Choose student">
-      {students.map(student => (
-        <Link key={student.id} href={detail ? `/parent/students/${student.id}` : `/parent?student=${student.id}`}
-          aria-current={student.id === studentId ? "page" : undefined}
-          className="flex min-h-11 min-w-0 items-center border-b-[3px] border-transparent px-3 py-2 font-semibold [overflow-wrap:anywhere] hover:bg-slate-50 aria-[current=page]:border-primary aria-[current=page]:text-primary">
-          {student.name}
-        </Link>
-      ))}
-    </nav>
+    <div id="children" className="scroll-mt-24">
+      <nav className="flex flex-wrap gap-x-3 border-b" aria-label="Choose student">
+        {students.map(student => (
+          <Link key={student.id} href={`/parent/students/${student.id}`}
+            aria-current={student.id === studentId ? "page" : undefined}
+            className="flex min-h-11 min-w-0 items-center border-b-[3px] border-transparent px-3 py-2 font-semibold [overflow-wrap:anywhere] hover:bg-slate-50 aria-[current=page]:border-primary aria-[current=page]:text-primary">
+            {student.name}
+          </Link>
+        ))}
+        {students.length > 1 && <a href="#family" className="ml-auto inline-flex min-h-11 items-center text-sm font-semibold text-primary underline underline-offset-4">
+          Compare students
+        </a>}
+      </nav>
+      <nav aria-label="Student records" className="flex flex-wrap items-center gap-x-5 text-sm font-semibold text-primary [&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center [&_a:hover]:underline">
+        <a href="#classes">Classes &amp; grades</a>
+        <a href="#exams">Exams / Quiz</a>
+        <a href="#documents">Documents</a>
+        <a href="#contact-teacher">Contact teacher</a>
+      </nav>
+    </div>
   )
 }
 
-// A small, parent-scoped selection keeps full exams, grade records and files off the overview.
-export async function getFamilySnapshot(parentId: string, studentId: string) {
-  return getPrismaClient().user.findFirst({
-    where: { id: studentId, studentParentRelations: { some: { parentId } } },
-    select: {
-      id: true, name: true, organizationId: true,
-      organization: {
-        select: {
-          timezone: true, isActive: true, schoolAttendanceSchedules: true,
-          schoolAttendanceRecords: {
-            where: { studentId, status: { in: [...dailyStatuses] } },
-            orderBy: { schoolDate: "desc" }, take: 11,
-            select: { schoolDate: true, status: true, checkedInAt: true },
-          },
-        },
-      },
-      studentProfile: { select: {
-        campusId: true, organizationId: true, campus: { select: { organizationId: true, isActive: true } },
-      } },
-      attendanceRecords: {
-        where: { attendanceSession: { classSection: { enrollments: { some: { studentId, status: "ENROLLED" } } } } },
-        orderBy: { attendanceSession: { takenAt: "desc" } }, take: 10,
-        select: { id: true, status: true, attendanceSession: { select: { takenAt: true, classSectionId: true } } },
-      },
-      enrollments: {
-        where: { status: "ENROLLED" }, orderBy: { classSection: { name: "asc" } },
-        select: { classSection: { select: {
-          id: true, name: true, organization: { select: { timezone: true } },
-          instructors: {
-            where: { instructor: { isActive: true } }, orderBy: [{ isPrimary: "desc" }, { instructorId: "asc" }],
-            select: { instructor: { select: { id: true, name: true } } },
-          },
-          assignments: { select: {
-            id: true, title: true, dueAt: true,
-            submissions: { where: { studentId }, select: { submittedAt: true } },
-          } },
-          _count: { select: { lessons: { where: { isPublished: true } } } },
-          lessons: {
-            where: { isPublished: true, videoProgress: { some: { studentId, completed: true } } },
-            select: { id: true },
-          },
-        } } },
-      },
-    },
-  })
-}
-
-type Snapshot = NonNullable<Awaited<ReturnType<typeof getFamilySnapshot>>>
+export type FamilyStudent = NonNullable<Awaited<ReturnType<typeof getParentStudentDetail>>>
 const sectionTitle = "border-b border-slate-400 pb-3 text-xl font-semibold"
 const row = "flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b py-3"
 
@@ -92,9 +54,8 @@ export function AssignmentStatus({ value }: { value: ReturnType<typeof getSubmis
   )
 }
 
-export function FamilyOverview({ student, detail = false, preferredClass }: {
-  student: Snapshot
-  detail?: boolean
+export function FamilyOverview({ student, preferredClass }: {
+  student: FamilyStudent
   preferredClass?: string
 }) {
   const { organizationId, organization } = student
@@ -111,9 +72,9 @@ export function FamilyOverview({ student, detail = false, preferredClass }: {
   const noSession = phase === "setup" ? "School attendance has not been set up yet."
     : phase === "closed-day" ? "No school check-in scheduled today."
     : phase === "before" ? "School check-in has not opened yet." : null
-  const classes = student.enrollments.map(item => item.classSection)
+  const classes = student.enrollments.filter(item => item.status === "ENROLLED").map(item => item.classSection)
   const assignments = classes.flatMap(section => section.assignments.map(item => ({
-    ...item, section, status: getSubmissionStatus({ dueAt: item.dueAt, submittedAt: item.submissions[0]?.submittedAt }),
+    ...item, section, status: getSubmissionStatus({ dueAt: item.dueAt, score: item.submissions[0]?.score, submittedAt: item.submissions[0]?.submittedAt }),
   } as const))).sort((a, b) => {
     const rank = (status: string) => status === "Missing" ? 0 : status === "Not submitted" ? 1 : 2
     const delta = (a.dueAt?.getTime() ?? Infinity) - (b.dueAt?.getTime() ?? Infinity)
@@ -127,7 +88,8 @@ export function FamilyOverview({ student, detail = false, preferredClass }: {
   teachers.sort((a, b) => Number(b.classId === first) - Number(a.classId === first))
   const absence = student.attendanceRecords.find(record => record.status === "ABSENT")
   const record = absence ?? student.attendanceRecords[0]
-  const absentClass = classes.find(section => section.id === record?.attendanceSession.classSectionId)
+  const enrollment = student.enrollments.find(item => item.classSection.id === record?.attendanceSession.classSectionId)
+  const absentClass = enrollment?.classSection
 
   return (
     <div className="min-w-0 space-y-6 [overflow-wrap:anywhere]">
@@ -159,10 +121,10 @@ export function FamilyOverview({ student, detail = false, preferredClass }: {
                   <div className="text-sm text-muted-foreground">{formatDateTimeInTimeZone(record.attendanceSession.takenAt, absentClass.organization.timezone)}</div>
                 </div>
                 <AttendanceBadge status={record.status} />
-                {absence && absentClass.instructors.length > 0 && <AskTeacher classId={absentClass.id} subject={`${absentClass.name} attendance`} />}
+                {absence && enrollment?.status === "ENROLLED" && absentClass.instructors.length > 0 && <AskTeacher classId={absentClass.id} subject={`${absentClass.name} attendance`} />}
               </div>
             ) : <p className="py-3 text-muted-foreground">No class attendance records yet.</p>}
-            <Link href={`${detail ? "" : path}#attendance-history`} className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline underline-offset-4">Attendance history</Link>
+            <Link href="#attendance-history" className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline underline-offset-4">Attendance history</Link>
           </section>
           <section className="min-w-0">
             <h2 className={sectionTitle}>Assignments{missing > 0 ? ` (${missing} missing)` : ""}</h2>
@@ -180,36 +142,11 @@ export function FamilyOverview({ student, detail = false, preferredClass }: {
                 </div>
               </div>
             ))}
-            <Link href={`${detail ? "" : path}#assignments`} className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline underline-offset-4">All assignments</Link>
+            <Link href="#assignments" className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline underline-offset-4">All assignments</Link>
           </section>
         </div>
         <SchoolNotice organizationId={organizationId} />
       </FamilyContact>
-      {!detail && (
-        <section>
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-400 pb-2">
-            <h2 className="text-xl font-semibold">Classes</h2>
-            <Button asChild size="lg" variant="outline"><Link href={`${path}#documents`}>Grades &amp; documents</Link></Button>
-          </div>
-          {!classes.length && <p className="py-3 text-muted-foreground">No current classes.</p>}
-          {classes.map(section => (
-            <div className={row} key={section.id}>
-              <div className="min-w-0 flex-1 basis-44">
-                <strong>{section.name}</strong>
-                <div className="text-sm text-muted-foreground">{section.instructors.map(item => item.instructor.name).join(", ")}</div>
-              </div>
-              <div className="w-full text-sm sm:w-52">
-                {section._count.lessons ? <>
-                  {section.lessons.length} / {section._count.lessons} lessons completed
-                  <progress aria-label={`${section.name} lessons completed`} className="block h-2 w-full accent-emerald-700"
-                    max={section._count.lessons} value={section.lessons.length} />
-                </> : "No published lessons"}
-              </div>
-              <Button asChild variant="outline" size="lg"><Link href={`${path}/classes/${section.id}`}>Open class</Link></Button>
-            </div>
-          ))}
-        </section>
-      )}
     </div>
   )
 }

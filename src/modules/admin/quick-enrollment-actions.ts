@@ -1,13 +1,16 @@
 "use server"
 
-import { Prisma } from "@prisma/client"
+import { Prisma, UserRole } from "@prisma/client"
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { getPrismaClient } from "@/lib/prisma"
 import { hashPassword } from "@/modules/auth/password"
 import { requireAnyRole } from "@/modules/auth/permissions"
 import { canReview } from "@/modules/catalog/rules"
+import { getGradeLevelWhereForAdmin, getHomeroomWhereForAdmin, isSuperAdmin, requireAdmin } from "./access"
 import { reserveLoginId } from "./login-availability"
+import { getSelectableUserRoles } from "./role-options"
+import { canAccessAdminScope } from "./scope-rules"
 import {
   availableStudentWhere,
   getQuickClassWhere,
@@ -34,13 +37,18 @@ const enrollmentSchema = z.object({
   sectionId: id,
   studentIds: z.array(id).min(1).max(100),
 })
-const studentSchema = z.object({
+const accountSchema = z.object({
   organizationId: id,
   campusId: id.nullable(),
   sectionId: id.nullish(),
-  name: z.string().trim().min(1, "Enter a student name.").max(80),
+  role: z.nativeEnum(UserRole),
+  isActive: z.boolean(),
+  name: z.string().trim().min(1, "Enter a name.").max(191),
   loginId: z.string().trim().min(1, "Enter a login ID.").max(191),
-  studentNumber: z.string().trim().max(30).optional(),
+  studentNumber: z.string().trim().max(191).optional(),
+  admissionYear: z.string().regex(/^[1-9]\d{3}$/, "Enter a four-digit admission year.").optional(),
+  currentGradeLevelId: id.optional(),
+  homeroomId: id.optional(),
   password: z.string().min(8, "Use at least 8 characters.")
     .refine(password => password === password.trim(), "Remove spaces at the beginning or end of the password.")
     .refine(password => Buffer.byteLength(password, "utf8") <= 72, "Use a shorter password (up to 72 bytes)."),
@@ -138,16 +146,29 @@ export async function enrollQuickStudents(input: z.input<typeof enrollmentSchema
   return { ok: true, message: `${count} ${count === 1 ? "student" : "students"} enrolled.`, count }
 }
 
-export async function createQuickStudent(input: z.input<typeof studentSchema>): Promise<QuickEnrollmentResult> {
-  const admin = await requireAnyRole(["SUPER_ADMIN", "SCHOOL_ADMIN"])
-  const parsed = studentSchema.safeParse(input)
+export async function createUserAccount(input: z.input<typeof accountSchema>): Promise<QuickEnrollmentResult> {
+  const admin = await requireAdmin()
+  const parsed = accountSchema.safeParse(input)
   if (!parsed.success) {
     const issue = parsed.error.issues[0]
     return { ok: false, field: String(issue.path[0]), message: issue.message }
   }
-  const { organizationId, campusId, sectionId, name, loginId, studentNumber, password } = parsed.data
-  if (!canReview(admin.roleAssignments, { organizationId, campusId })) {
+  const {
+    organizationId, campusId, sectionId, name, loginId, role, isActive, password,
+    studentNumber, admissionYear, currentGradeLevelId, homeroomId,
+  } = parsed.data
+  const isStudent = role === UserRole.STUDENT
+  if (!getSelectableUserRoles({ canManageAdminRoles: isSuperAdmin(admin) }).some(allowed => allowed === role)) {
+    return { ok: false, message: "Choose a role you can assign.", field: "role" }
+  }
+  if (!canAccessAdminScope(admin.roleAssignments, { organizationId, campusId })) {
     return { ok: false, message: "Choose a school and campus you manage.", field: "campusId" }
+  }
+  if (sectionId && (!isStudent || !isActive || !canReview(admin.roleAssignments, { organizationId, campusId }))) {
+    return { ok: false, message: "Only an active student can be enrolled by a school administrator.", field: "sectionId" }
+  }
+  if (!isStudent && (studentNumber || admissionYear || currentGradeLevelId || homeroomId)) {
+    return { ok: false, message: "Choose Student for student placement.", field: "role" }
   }
   let userId: string
   try {
@@ -166,8 +187,25 @@ export async function createQuickStudent(input: z.input<typeof studentSchema>): 
         throw new EnrollmentError("Choose a class at the student's school and campus.", "sectionId")
       }
 
+      const placement = {
+        organizationId,
+        ...(campusId ? { OR: [{ campusId: null }, { campusId }] } : {}),
+      }
+      if (currentGradeLevelId && !await tx.gradeLevel.findFirst({
+        where: { id: currentGradeLevelId, AND: [getGradeLevelWhereForAdmin(admin), placement] },
+        select: { id: true },
+      })) throw new EnrollmentError("Choose a grade at this school and campus.", "currentGradeLevelId")
+      if (homeroomId) {
+        const homeroom = await tx.homeroom.findFirst({
+          where: { id: homeroomId, AND: [getHomeroomWhereForAdmin(admin), placement] },
+          select: { gradeLevelId: true },
+        })
+        if (!homeroom || (currentGradeLevelId && homeroom.gradeLevelId && homeroom.gradeLevelId !== currentGradeLevelId)) {
+          throw new EnrollmentError("Choose a homeroom for this school, campus and grade.", "homeroomId")
+        }
+      }
       if (!await reserveLoginId(tx, loginId)) {
-        throw new EnrollmentError("This login ID is unavailable. Choose another ID or select an existing student.", "loginId")
+        throw new EnrollmentError("This login ID is unavailable. Check Users or choose another ID.", "loginId")
       }
       if (studentNumber && await tx.studentProfile.findUnique({
         where: { organizationId_studentNumber: { organizationId, studentNumber } },
@@ -176,23 +214,26 @@ export async function createQuickStudent(input: z.input<typeof studentSchema>): 
         throw new EnrollmentError("This student number is already in use at this school.", "studentNumber")
       }
 
-      const student = await tx.user.create({
+      const account = await tx.user.create({
         data: {
-          organizationId, name, email: loginId, passwordHash, isActive: true,
-          roleAssignments: { create: { organizationId, campusId, role: "STUDENT" } },
-          studentProfile: { create: { organizationId, campusId, studentNumber: studentNumber || null } },
+          organizationId, name, email: loginId, passwordHash, isActive,
+          roleAssignments: { create: { organizationId, campusId, role } },
+          studentProfile: isStudent ? { create: {
+            organizationId, campusId, studentNumber: studentNumber || null, currentGradeLevelId, homeroomId,
+            admissionDate: admissionYear ? new Date(`${admissionYear}-01-01T00:00:00.000Z`) : null,
+          } } : undefined,
         },
         select: { id: true },
       })
       await tx.auditLog.create({
         data: {
           action: "user.create", actorUserId: admin.id, organizationId, campusId,
-          entityId: student.id, entityType: "User", metadata: { role: "STUDENT" },
-          summary: "Created a student account from Classes.",
+          entityId: account.id, entityType: "User", metadata: { role },
+          summary: "Created a user account.",
         },
       })
-      if (section) await enroll(tx, admin, section, [student.id])
-      return student.id
+      if (section) await enroll(tx, admin, section, [account.id])
+      return account.id
     })
   } catch (error) {
     return failed(error)
@@ -200,6 +241,6 @@ export async function createQuickStudent(input: z.input<typeof studentSchema>): 
   refresh()
   return {
     ok: true, userId, count: sectionId ? 1 : 0,
-    message: sectionId ? "Student account created and enrolled." : "Student account created.",
+    message: sectionId ? "Student account created and enrolled." : isStudent ? "Student account created." : "User account created.",
   }
 }

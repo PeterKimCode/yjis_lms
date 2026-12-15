@@ -147,7 +147,7 @@ export default async function AdminPage({
       `/admin/organizations${organizationQuery}`,
     ],
     ["Campuses", campusCount, `/admin/campuses${organizationQuery}`],
-    ["Academic Years", yearCount, `/admin/academic-years${organizationQuery}`],
+    ["Academic Calendar", `${yearCount} ${yearCount === 1 ? "year" : "years"}`, `/admin/academic-calendar${organizationQuery}`],
     ["Classes", classSectionCount, `/admin/classes${organizationQuery}`],
     ["Users", userCount, `/admin/users${organizationQuery}`],
     ["Messages", unreadMessages ? `${unreadMessages} unread` : "Open", "/messages"],
@@ -184,7 +184,7 @@ export default async function AdminPage({
       ) : null}
       <BentoGrid storageKey={`${admin.user.id}:admin`} title="Workspace overview" widgets={metrics.map(([label, value, href], index) => ({
         // Reuse the previous widget ID so a customized class position survives.
-        id: label === "Classes" ? "class-sections" : label.toLowerCase().replaceAll(" ", "-"),
+        id: label === "Classes" ? "class-sections" : label === "Academic Calendar" ? "academic-years" : label.toLowerCase().replaceAll(" ", "-"),
         title: label, kind: "metric", w: index < 2 ? 6 : 4, h: 4,
         accent: index === 0 ? "blue" : index === 1 ? "mint" : "neutral",
         content: label === "Classes" ? (
@@ -296,9 +296,9 @@ export default async function AdminPage({
                         Campuses
                       </OrgLink>
                       <OrgLink
-                        href={`/admin/academic-years?organizationId=${organization.id}`}
+                        href={`/admin/academic-calendar?organizationId=${organization.id}`}
                       >
-                        Years
+                        Academic Calendar
                       </OrgLink>
                       <OrgLink href={`/admin/files?organizationId=${organization.id}`}>
                         Files

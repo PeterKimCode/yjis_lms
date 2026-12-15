@@ -1,6 +1,6 @@
 import "server-only"
 
-import { UserRole } from "@prisma/client"
+import { type Prisma, UserRole } from "@prisma/client"
 
 import { getPrismaClient } from "@/lib/prisma"
 import {
@@ -13,6 +13,9 @@ import { dailyStatuses } from "@/modules/attendance/school-rules"
 export async function getInstructorClasses() {
   const user = await requireAnyRole([UserRole.INSTRUCTOR, UserRole.HOMEROOM_TEACHER])
   const prisma = getPrismaClient()
+  const homeroomTeacher = user.roleAssignments.some(({ role }) => role === UserRole.HOMEROOM_TEACHER)
+  const awaitingScore = { submittedAt: { not: null }, score: null }
+  const awaitingGrade = { submittedAt: { not: null }, gradedAt: null }
 
   const classSections = await prisma.classSection.findMany({
     where: {
@@ -24,20 +27,26 @@ export async function getInstructorClasses() {
             },
           },
         },
-        {
-          homeroom: {
-            teacherId: user.id,
-          },
-        },
+        ...(homeroomTeacher ? [{ homeroom: { teacherId: user.id } }] : []),
       ],
     },
     include: {
-      campus: true,
-      course: true,
-      term: true,
+      academicYear: { select: { name: true } },
+      campus: { select: { name: true } },
+      organization: { select: { name: true } },
+      course: { select: { title: true } },
+      term: { select: { name: true } },
+      assignments: {
+        where: { submissions: { some: awaitingScore } },
+        select: { _count: { select: { submissions: { where: awaitingScore } } } },
+      },
+      quizzes: {
+        where: { archivedAt: null, attempts: { some: awaitingGrade } },
+        select: { _count: { select: { attempts: { where: awaitingGrade } } } },
+      },
       _count: {
         select: {
-          enrollments: true,
+          enrollments: { where: { status: "ENROLLED" } },
           lessons: true,
           assignments: true,
           quizzes: {where:{archivedAt:null}},
@@ -65,7 +74,8 @@ export async function getStudentClasses() {
           campus: true,
           course: true,
           term: true,
-          organization: { select: { timezone: true } },
+          academicYear: { select: { name: true } },
+          organization: { select: { name: true, timezone: true } },
           lessons: {
             where: { isPublished: true },
             orderBy: [{ week: { sort: "asc", nulls: "last" } }, { sequence: "asc" }, { id: "asc" }],
@@ -84,7 +94,7 @@ export async function getStudentClasses() {
           },
           instructors: {
             include: {
-              instructor: true,
+              instructor: { select: { name: true, email: true } },
             },
             orderBy: [
               { isPrimary: "desc" },
@@ -117,33 +127,23 @@ export async function getStudentClasses() {
   return { user, enrollments }
 }
 
+// Parent links must use the same enrollment states as canViewClassSection.
+const familyEnrollment = { status: { in: ["ENROLLED", "COMPLETED"] } } satisfies Prisma.EnrollmentWhereInput
+
 export async function getParentStudents() {
   const user = await requireAnyRole([UserRole.PARENT])
-  const prisma = getPrismaClient()
-
-  const relations = await prisma.parentStudentRelation.findMany({
-    where: {
-      parentId: user.id,
-    },
-    include: {
+  const relations = await getPrismaClient().parentStudentRelation.findMany({
+    where: { parentId: user.id },
+    select: {
+      id: true, studentId: true, relation: true, isPrimary: true,
       student: {
-        include: {
-          studentProfile: {
-            include: {
-              campus: true,
-              currentGradeLevel: true,
-            },
-          },
-          enrollments: {
-            include: {
-              classSection: {
-                include: {
-                  course: true,
-                  term: true,
-                },
-              },
-            },
-          },
+        select: {
+          id: true, name: true,
+          studentProfile: { select: {
+            campus: { select: { name: true } },
+            currentGradeLevel: { select: { name: true } },
+          } },
+          _count: { select: { enrollments: { where: familyEnrollment } } },
         },
       },
     },
@@ -465,7 +465,8 @@ export async function getLessonFileOptionsForClassSection({
 export async function getParentStudentDetail(parentId: string, studentId: string) {
   return getPrismaClient().user.findFirst({
     where: { id: studentId, studentParentRelations: { some: { parentId } } },
-    include: {
+    select: {
+      id: true, name: true, organizationId: true,
       organization: {
         select: {
           timezone: true,
@@ -480,33 +481,48 @@ export async function getParentStudentDetail(parentId: string, studentId: string
         },
       },
       studentProfile: {
-        include: {
-          campus: true,
-          currentGradeLevel: true,
+        select: {
+          organizationId: true, campusId: true,
+          campus: { select: { organizationId: true, isActive: true } },
         },
       },
       enrollments: {
-        include: {
+        where: familyEnrollment,
+        select: {
+          id: true, studentId: true, classSectionId: true, status: true,
           classSection: {
-            include: {
+            select: {
+              id: true, name: true, organizationId: true, campusId: true,
               organization: { select: { timezone: true } },
-              campus: true,
-              course: true,
-              term: true,
+              campus: { select: { name: true } },
+              course: { select: { title: true } },
+              term: { select: { name: true } },
+              instructors: {
+                where: { instructor: { isActive: true } },
+                orderBy: [{ isPrimary: "desc" }, { instructorId: "asc" }],
+                select: { instructor: { select: { id: true, name: true } } },
+              },
+              _count: { select: { lessons: { where: { isPublished: true } } } },
+              lessons: {
+                where: { isPublished: true, videoProgress: { some: { studentId, completed: true } } },
+                select: { id: true },
+              },
               finalGrades: {
-                where: {
-                  studentId,
-                  status: {
-                    in: ["PUBLISHED", "FINALIZED"],
-                  },
+                where: { studentId, status: { in: ["PUBLISHED", "FINALIZED"] } },
+                select: {
+                  status: true, percentage: true, numericScore: true,
+                  letterGrade: true, gradePoint: true, creditsEarned: true,
                 },
               },
               assignments: {
-                include: {
+                select: {
+                  id: true, title: true, dueAt: true, pointsPossible: true,
                   submissions: {
                     where: { studentId },
-                    include: {
+                    select: {
+                      score: true, submittedAt: true,
                       attachments: {
+                        select: { id: true, originalName: true },
                         orderBy: { createdAt: "desc" },
                       },
                     },
@@ -516,46 +532,50 @@ export async function getParentStudentDetail(parentId: string, studentId: string
               },
               quizzes: {
                 where: { isPublished: true, archivedAt: null },
-                include: {
-                  questions: {
-                    orderBy: { sequence: "asc" },
-                  },
+                select: {
+                  id: true, title: true, createdAt: true, opensAt: true, closesAt: true,
+                  maxAttempts: true, pointsPossible: true, isPublished: true, showResultsToStudents: true,
+                  questions: { select: { points: true } },
                   attempts: {
                     where: { studentId },
-                    include: {
-                      answers: { include: { question: true, selectedOption: true } },
+                    select: {
+                      submittedAt: true, score: true,
+                      answers: { select: { score: true, question: { select: { type: true } } } },
                     },
-                    orderBy: { createdAt: "desc" },
+                    orderBy: { attemptNumber: "desc" },
+                    take: 1,
                   },
                 },
-                orderBy: [{ createdAt: "desc" }, { id: "desc" }],
               },
               boards: {
                 where: { isActive: true },
+                select: { id: true, name: true },
                 orderBy: { name: "asc" },
               },
             },
           },
         },
-        orderBy: { enrolledAt: "desc" },
+        orderBy: [{ status: "asc" }, { enrolledAt: "desc" }],
       },
       attendanceRecords: {
-        include: {
+        where: { attendanceSession: { classSection: { enrollments: { some: { studentId, ...familyEnrollment } } } } },
+        select: {
+          id: true, status: true,
           attendanceSession: {
-            include: {
+            select: {
+              classSectionId: true, takenAt: true,
               organization: { select: { timezone: true } },
-              classSession: true,
               classSection: {
-                include: {
-                  campus: true,
-                  course: true,
-                  term: true,
+                select: {
+                  name: true,
+                  campus: { select: { name: true } },
+                  term: { select: { name: true } },
                 },
               },
             },
           },
         },
-        orderBy: { createdAt: "desc" },
+        orderBy: { attendanceSession: { takenAt: "desc" } },
         take: 10,
       },
     },

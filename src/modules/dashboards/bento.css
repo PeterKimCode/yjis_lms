@@ -1,5 +1,8 @@
 .bento-section { min-width: 0; margin-block: 2rem; }
-.bento-container { min-width: 0; }
+/* The grid measures its new width one frame after a viewport resize. Keep
+   the previous positions inside the widget area during that transition. */
+.bento-container { min-width: 0; overflow-x: clip; overflow-clip-margin: 6px; }
+.bento-container:not(.is-editing) .react-grid-item { transition: none; }
 .bento-widget {
   display: flex; flex-direction: column; min-width: 0; min-height: 0;
   border: 1px solid #D7DDE2; border-radius: 8px; background: #FFFFFF;

@@ -39,7 +39,7 @@ export async function RoleSidebarLayout({
   const user = await requireAuth()
   const toneClass = toneClasses[tone]
   const [classLinks, studentLinks, messageLinks] = await Promise.all([
-    tone === "parent" ? [] : getRoleClassLinks(user.id, tone),
+    tone === "parent" ? [] : getRoleClassLinks(user.id, tone, user.roleAssignments.some(a => a.role === "HOMEROOM_TEACHER")),
     tone === "parent" ? getParentSidebarLinks(user.id) : [],
     getConversationSidebarLinksForUser(user.id),
   ])
@@ -63,7 +63,8 @@ export async function RoleSidebarLayout({
 
 async function getRoleClassLinks(
   userId: string,
-  tone: "instructor" | "student"
+  tone: "instructor" | "student",
+  homeroomTeacher: boolean
 ) {
   const prisma = getPrismaClient()
 
@@ -72,7 +73,7 @@ async function getRoleClassLinks(
       where: {
         OR: [
           { instructors: { some: { instructorId: userId } } },
-          { homeroom: { teacherId: userId } },
+          ...(homeroomTeacher ? [{ homeroom: { teacherId: userId } }] : []),
         ],
       },
       select: {

@@ -1,6 +1,10 @@
 import { UserRole } from "@prisma/client"
 import { adminRoles } from "./scope-rules"
 
+export function roleName(role: string) {
+  return role.toLowerCase().split("_").map(word => word[0].toUpperCase() + word.slice(1)).join(" ")
+}
+
 export const selectableUserRoles = [
   UserRole.SUPER_ADMIN,
   UserRole.SCHOOL_ADMIN,

@@ -70,6 +70,7 @@ export default async function ClassDetailPage({
 
       <FormCard title="Class summary">
         <dl className="grid gap-4 text-sm sm:grid-cols-2 xl:grid-cols-4">
+          <SummaryItem label="School" value={classSection.organization.name} />
           <SummaryItem label="Subject" value={classSection.course.title} />
           <SummaryItem label="Term" value={classSection.term?.name ?? "-"} />
           <SummaryItem
@@ -91,7 +92,7 @@ export default async function ClassDetailPage({
           />
           <SummaryItem
             label="Capacity"
-            value={classSection.capacity?.toString() ?? "-"}
+            value={classSection.capacity?.toString() ?? "Unlimited"}
           />
           <SummaryItem
             label="Grade level"
@@ -118,7 +119,10 @@ export default async function ClassDetailPage({
       <RecruitmentSettings classSectionId={classSection.id} />
       <ClassSectionForm data={data.editor} section={classSection} />
       <InstructorManagement data={data} section={classSection} />
-      <EnrollmentManagement data={data} section={classSection} />
+      <section id="class-roster" aria-label="Class roster" className="scroll-mt-20 space-y-3">
+        {query.enrollmentSaved === "1" && !saveError && <p role="status" className="rounded-md bg-emerald-50 p-3 text-emerald-900">Enrollment saved.</p>}
+        <EnrollmentManagement data={data} section={classSection} listQuery={navigation.query} />
+      </section>
       <ClassRemoval id={classSection.id} name={classSection.name} admin={data.user} />
     </div>
   )

@@ -1,6 +1,7 @@
 import { EnrollmentStatus } from "@prisma/client"
 
 import { Button } from "@/components/ui/button"
+import { HelpTooltip } from "@/components/help-tooltip"
 import {
   assignClassSectionInstructor,
   assignStudentToHomeroom,
@@ -162,7 +163,7 @@ export function InstructorManagement({
               ))}
             </select>
           </label>
-          <SubmitButton label="Assign" />
+          <Button type="submit" disabled={!instructorOptions.length}>Assign</Button>
         </form>
       </FormCard>
     </div>
@@ -172,11 +173,14 @@ export function InstructorManagement({
 export function EnrollmentManagement({
   data,
   section,
+  listQuery,
 }: {
   data: AdminData
   section: ClassSection
+  listQuery: string
 }) {
   const studentOptions = data.studentOptions
+  const listFilters = <input type="hidden" name="listQuery" value={listQuery} />
 
   return (
     <div className="grid gap-4 xl:grid-cols-[1fr_420px]">
@@ -206,6 +210,7 @@ export function EnrollmentManagement({
                 </TableCell>
                 <TableCell>
                   {canUpdate ? <form action={saveEnrollment} className="flex flex-wrap gap-2">
+                    {listFilters}
                     <input name="enrollmentId" type="hidden" value={enrollment.id} />
                     <input
                       name="classSectionId"
@@ -255,8 +260,17 @@ export function EnrollmentManagement({
         />
       </FormCard>
       <div className="space-y-4">
-        <FormCard title="Enroll student">
-          <form action={saveEnrollment} className="grid gap-3">
+        <FormCard title="Enroll student" help={
+          <HelpTooltip label="Student eligibility">
+            Missing a student? Check their school and campus under Users → Account details.
+            Use the existing enrollment to change status, or Enrollment requests for a pending application.
+          </HelpTooltip>
+        }>
+          <p className="mb-3 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+            {section.organization.name} · {section.campus?.name ?? "All campuses"}
+          </p>
+          {studentOptions.length ? <form action={saveEnrollment} className="grid gap-3">
+            {listFilters}
             <input name="classSectionId" type="hidden" value={section.id} />
             <SearchableSelect
               label="Student"
@@ -280,10 +294,11 @@ export function EnrollmentManagement({
               </select>
             </label>
             <SubmitButton label="Enroll" />
-          </form>
+          </form> : <p className="text-sm">No available students. Check the student’s school and campus in Users, existing records above, or pending enrollment requests.</p>}
         </FormCard>
         <FormCard title="Bulk enroll homeroom">
-          <form action={enrollHomeroomInClassSection} className="grid gap-3">
+          {data.homeroomOptions.length ? <form action={enrollHomeroomInClassSection} className="grid gap-3">
+            {listFilters}
             <input name="classSectionId" type="hidden" value={section.id} />
             <AdminSelect
               includeEmpty={false}
@@ -293,7 +308,7 @@ export function EnrollmentManagement({
               required
             />
             <SubmitButton label="Enroll all" />
-          </form>
+          </form> : <p className="text-sm">No homerooms for this school and campus.</p>}
         </FormCard>
       </div>
     </div>

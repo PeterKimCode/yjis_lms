@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { DataTable, TableCell, TableRow } from "./components"
-import { saveEnrollment } from "./actions"
+import { updateEnrollment } from "./actions"
 import { enrollFromUserPage } from "./user-enrollment-actions"
 import { loadUserEnrollmentPage } from "./user-enrollment-query"
 import type { getUserEnrollmentData } from "./user-enrollment-data"
@@ -33,15 +33,15 @@ export function UserEnrollmentPanel({ userId, userName = "this student", data: i
     campus: item.campus, extra: [item.grade, item.term, item.code].filter(value => value !== "-").join(" · "),
     enrollmentId: item.enrollments.find((enrollment) => enrollment.studentId === userId)?.id,
     status: item.enrollments.find((enrollment) => enrollment.studentId === userId)?.status ?? "NOT_ENROLLED",
-    active: data.subjectActive, places: `${item.enrolled}/${item.capacity ?? "Unlimited"}`,
+    active: data.subjectActive, issue: item.issue, places: `${item.enrolled}/${item.capacity ?? "Unlimited"}`,
     lessonCompletion: `${item.completedLessonCount}/${item.lessonCount}`,
     href: `/admin/classes/${item.id}`,
   })) : data.students.map((student) => ({
     id: student.id, name: student.name, detail: student.email ?? "-", campus: "", extra: "", enrollmentId: undefined,
     status: section?.enrollments.find((enrollment) => enrollment.studentId === student.id)?.status ?? "NOT_ENROLLED",
-    active: student.isActive, places: "", lessonCompletion: "", href: `/admin/users/${student.id}`,
+    active: student.isActive, issue: student.issue, places: "", lessonCompletion: "", href: `/admin/users/${student.id}`,
   }))
-  const eligible = rows.filter((row) => row.status === "NOT_ENROLLED" && row.active).map((row) => row.id)
+  const eligible = rows.filter((row) => row.status === "NOT_ENROLLED" && row.active && !row.issue).map((row) => row.id)
   const selectedHere = eligible.filter((id) => selected.includes(id))
   const offPageCount = selected.length - selectedHere.length
   const maxSelections = 100
@@ -195,6 +195,7 @@ export function UserEnrollmentPanel({ userId, userName = "this student", data: i
           <div className="min-w-0 grow basis-64 space-y-1 [overflow-wrap:anywhere]">
             <Link className="block font-semibold text-primary underline-offset-4 hover:underline" href={row.href}>{row.name}</Link>
             <p className="text-sm text-muted-foreground">{row.detail}</p>
+            {row.status === "NOT_ENROLLED" && row.issue && <p className="text-sm text-amber-900">{row.issue}</p>}
             {data.mode === "student" ? <><p className="text-sm">{[row.campus, row.extra].filter(Boolean).join(" · ")}</p><p className="text-sm tabular-nums">
               {row.status !== "NOT_ENROLLED" ? <strong>{row.lessonCompletion} lessons completed · </strong> : null}
               {row.places} seats filled</p></> : null}
@@ -213,7 +214,7 @@ export function UserEnrollmentPanel({ userId, userName = "this student", data: i
             <TableCell>{status(row)}</TableCell>
             <TableCell><div className="font-medium whitespace-normal">{row.name}</div><div className="text-sm text-muted-foreground whitespace-normal">{row.detail}</div></TableCell>
             {data.mode === "student" ? <><TableCell>{row.campus}</TableCell><TableCell>{row.extra}</TableCell><TableCell className="font-semibold tabular-nums">{row.status === "NOT_ENROLLED" ? "—" : row.lessonCompletion}</TableCell><TableCell>{row.places}</TableCell></> : null}
-            <TableCell>{eligible.includes(row.id) ? checkbox(row) : "—"}</TableCell>
+            <TableCell className="max-w-56 whitespace-normal">{eligible.includes(row.id) ? checkbox(row) : row.status === "NOT_ENROLLED" ? row.issue : "—"}</TableCell>
             <TableCell><div className="flex flex-wrap gap-2">{edit(row)}<Button asChild className="min-h-11" variant="outline"><Link href={row.href}>View<span className="sr-only"> {row.name}</span></Link></Button></div></TableCell>
           </TableRow>)} />
       </div>
@@ -266,7 +267,11 @@ function EditEnrollment({ userId, userName, sectionId, sectionName, enrollmentId
         startTransition(async () => {
           setError("")
           try {
-            await saveEnrollment(data)
+            const result = await updateEnrollment(data)
+            if (!result.ok) {
+              setError(result.message)
+              return
+            }
             setOpen(false)
             onSaved(value)
           } catch (cause) {

@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache"
 import { getPrismaClient } from "@/lib/prisma"
 import { writeAuditLog } from "@/modules/audit/service"
 import { getClassSectionWhereForAdmin, getUserWhereForAdmin, requireAdmin } from "./access"
+import { directEnrollmentIssue, enrollmentIdentity, pendingEnrollment } from "./enrollment-update"
 
 const requestSchema = z.object({
   userId: z.string().min(1),
@@ -46,7 +47,13 @@ export async function enrollFromUserPage(input: z.input<typeof requestSchema>) {
       const studentIds = data.mode === "student" ? [user.id] : selected
       const students = await tx.user.findMany({
         where: { AND: [getUserWhereForAdmin(admin), { id: { in: studentIds }, isActive: true, organizationId: user.organizationId, roleAssignments: { some: { role: "STUDENT" } } }] },
-        select: { id: true },
+        select: {
+          ...enrollmentIdentity,
+          enrollmentRequests: {
+            where: { status: "PENDING", classSectionId: { in: sectionIds } },
+            select: { classSectionId: true },
+          },
+        },
       })
       if (students.length !== studentIds.length) throw new EnrollmentInputError("Select active students from the same organization and your admin scope.")
       let changed = 0
@@ -54,6 +61,13 @@ export async function enrollFromUserPage(input: z.input<typeof requestSchema>) {
         const existing = await tx.enrollment.findMany({ where: { classSectionId: section.id }, select: { studentId: true, status: true } })
         const status = new Map(existing.map((enrollment) => [enrollment.studentId, enrollment.status]))
         const additions = students.filter((student) => status.get(student.id) !== "ENROLLED")
+        for (const student of additions) {
+          const issue = directEnrollmentIssue(student, section)
+          if (issue) throw new EnrollmentInputError(issue)
+          if (student.enrollmentRequests.some(request => request.classSectionId === section.id)) {
+            throw new EnrollmentInputError(pendingEnrollment)
+          }
+        }
         if (additions.some((student) => status.has(student.id))) throw new EnrollmentInputError("An existing enrollment has another status. Open the class in Classes and update the existing enrollment to keep its academic record.")
         const count = existing.filter((enrollment) => enrollment.status === "ENROLLED").length
         if (section.capacity !== null && count + additions.length > section.capacity) throw new EnrollmentInputError(`Class capacity exceeded: ${section.name}`)
@@ -72,6 +86,7 @@ export async function enrollFromUserPage(input: z.input<typeof requestSchema>) {
     revalidatePath("/admin/classes", "layout")
     revalidatePath("/instructor", "layout")
     revalidatePath("/student", "layout")
+    revalidatePath("/parent", "layout")
     return { ok: true, message: result.changed ? `${result.changed} enrollment(s) saved.` : "Already enrolled. No changes needed." }
   } catch (error) {
     console.error("User enrollment failed", error)

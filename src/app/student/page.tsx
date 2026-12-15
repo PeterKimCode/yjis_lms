@@ -1,16 +1,6 @@
 import { HelpTooltip } from "@/components/help-tooltip"
 import { BentoGrid } from "@/modules/dashboards/bento-grid"
-import Link from "next/link"
-import type { ReactNode } from "react"
-
-import {
-  MetricCard,
-  OpenButton,
-  SimpleTable,
-  StatusBadge,
-  TableCell,
-  TableRow,
-} from "@/modules/dashboards/components"
+import { MetricCard } from "@/modules/dashboards/components"
 import { getStudentClasses } from "@/modules/dashboards/data"
 import { StudentDocuments } from "@/modules/documents/student-documents"
 import { getUnreadMessageCountForCurrentUser } from "@/modules/messages/data"
@@ -20,7 +10,7 @@ import { formatDateTimeInTimeZone } from "@/lib/timezone"
 import { getStudentTasks } from "@/modules/dashboards/student-task-data"
 import { taskSections } from "@/modules/dashboards/student-tasks"
 import { ContinueLearning, StudyList } from "@/modules/dashboards/student-overview"
-import { StudentPanels } from "@/modules/dashboards/student-panels"
+import { ClassPanels } from "@/modules/dashboards/class-panels"
 import { studyProgress } from "@/modules/dashboards/study-progress"
 import { SchoolNotice } from "@/modules/dashboards/school-notice"
 import { StudentTaskPanel } from "@/modules/dashboards/student-task-panel"
@@ -39,11 +29,12 @@ export default async function StudentPage() {
     }),
   ])
   const classes = enrollments.map(item => studyProgress(item, now))
+  const classList = <StudyList classes={classes} />
   const documents = <StudentDocuments studentId={user.id} canRequest />
   const widgets = <BentoGrid storageKey={`${user.id}:student`} title="My widgets" widgets={[
         { id: "classes", title: "Classes", kind: "metric", w: 6, h: 4, accent: "blue", content: (<MetricCard
           description="Currently enrolled"
-          href="/student/classes"
+          href="/student#classes"
           label="Classes"
           value={enrollments.filter((item) => item.status === "ENROLLED").length}
         />) },
@@ -75,7 +66,7 @@ export default async function StudentPage() {
             0
           )}
         />) },
-        { id: "class-list", title: "Your classes", w: 8, h: 9, minW: 6, content: <StudentClassTable enrollments={enrollments} /> },
+        { id: "class-list", title: "Your classes", w: 8, h: 9, minW: 6, content: classList },
         { id: "documents", title: "Documents", help: <HelpTooltip>Request official grade documents from your school and download approved PDFs.</HelpTooltip>, w: 4, h: 9, content: documents },
       ]} />
   return (
@@ -91,89 +82,8 @@ export default async function StudentPage() {
         <StudentTaskPanel groups={taskSections(tasks, now)} />
       </div>
       <SchoolNotice organizationId={user.organizationId} />
-      <StudentPanels key={user.id} studentId={user.id} overview={<StudyList classes={classes} />}
+      <ClassPanels key={user.id} userId={user.id} role="student" classes={classList}
         widgets={widgets} documents={documents} />
     </main>
-  )
-}
-
-function StudentClassTable({
-  enrollments,
-}: {
-  enrollments: Awaited<ReturnType<typeof getStudentClasses>>["enrollments"]
-}) {
-  return (
-    <SimpleTable
-      empty="No enrolled class sections yet."
-      headers={["Class", "Course", "Instructor", "Term", "Campus", "Status", "Open"]}
-      mobileRows={enrollments.map((enrollment) => ({
-        id: enrollment.id, title: enrollment.classSection.name, href: `/student/classes/${enrollment.classSectionId}`,
-        fields: [
-          { label: "Course", value: enrollment.classSection.course.title },
-          { label: "Instructor", value: formatInstructors(enrollment.classSection.instructors) },
-          { label: "Term", value: enrollment.classSection.term?.name ?? "No term" },
-          { label: "Campus", value: enrollment.classSection.campus?.name ?? "Organization-wide" },
-          { label: "Status", value: <StatusBadge value={enrollment.status} /> },
-        ],
-      }))}
-      rows={enrollments.map((enrollment) => (
-        <TableRow key={enrollment.id}>
-          <LinkedCell
-            className="font-medium"
-            href={`/student/classes/${enrollment.classSectionId}`}
-          >
-            {enrollment.classSection.name}
-          </LinkedCell>
-          <LinkedCell href={`/student/classes/${enrollment.classSectionId}`}>
-            {enrollment.classSection.course.title}
-          </LinkedCell>
-          <LinkedCell href={`/student/classes/${enrollment.classSectionId}`}>
-            {formatInstructors(enrollment.classSection.instructors)}
-          </LinkedCell>
-          <LinkedCell href={`/student/classes/${enrollment.classSectionId}`}>
-            {enrollment.classSection.term?.name ?? "No term"}
-          </LinkedCell>
-          <LinkedCell href={`/student/classes/${enrollment.classSectionId}`}>
-            {enrollment.classSection.campus?.name ?? "Organization-wide"}
-          </LinkedCell>
-          <TableCell>
-            <StatusBadge value={enrollment.status} />
-          </TableCell>
-          <TableCell>
-            <OpenButton href={`/student/classes/${enrollment.classSectionId}`} />
-          </TableCell>
-        </TableRow>
-      ))}
-    />
-  )
-}
-
-function formatInstructors(
-  instructors: Awaited<
-    ReturnType<typeof getStudentClasses>
-  >["enrollments"][number]["classSection"]["instructors"]
-) {
-  const names = instructors
-    .map((item) => item.instructor.name ?? item.instructor.email)
-    .filter((name): name is string => Boolean(name))
-
-  return names.length ? names.join(", ") : "-"
-}
-
-function LinkedCell({
-  href,
-  children,
-  className,
-}: {
-  href: string
-  children: ReactNode
-  className?: string
-}) {
-  return (
-    <TableCell className={className}>
-      <Link className="-m-3 block p-3 hover:text-primary" href={href}>
-        {children}
-      </Link>
-    </TableCell>
   )
 }

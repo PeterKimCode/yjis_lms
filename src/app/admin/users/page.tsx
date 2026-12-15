@@ -17,12 +17,12 @@ import {
   DeleteStatusBanner,
   matchesSearch,
 } from "@/modules/admin/components"
-import { getAcademicSetupOptions } from "@/modules/admin/data"
+import { getAdminData } from "@/modules/admin/data"
 import { ConfirmDeleteForm, ConfirmRemoval } from "@/modules/admin/delete-button"
 import { userListQuery } from "@/modules/admin/user-list-navigation"
 import { UserResultFocus } from "@/modules/admin/user-result-focus"
 import { hasSuperAdminRole } from "@/modules/admin/scope-rules"
-import { UserForm } from "@/modules/admin/user-form"
+import { roleName } from "@/modules/admin/role-options"
 
 export const metadata = { title: "Users" }
 
@@ -45,7 +45,7 @@ export default async function UsersPage({
     status?: string
   }>
 }) {
-  const admin = await getAcademicSetupOptions()
+  const admin = await getAdminData()
   const params = await searchParams
   const query = userListQuery(params)
   const q = query.get("q") ?? ""
@@ -140,12 +140,9 @@ export default async function UsersPage({
           <Button asChild variant="outline" className="min-h-11">
             <Link href="/admin">{isSchoolAdminOnly ? "School overview" : "Overview"}</Link>
           </Button>
-          {(canManageAdminRoles || isSchoolAdminOnly) && (
-            <Button asChild>
-              <Link href={`/admin/classes/student/new?fromUsers=1${query.size ? `&${query}` : ""}`}>New student</Link>
-            </Button>
-          )}
-          <Button asChild variant={canManageAdminRoles || isSchoolAdminOnly ? "outline" : "default"}><a href="#create-user">Create user</a></Button>
+          <Button asChild className="min-h-11">
+            <Link id="create-user" className="scroll-mt-20" href={`/admin/users/new${query.size ? `?${query}` : ""}`}>Create user</Link>
+          </Button>
         </div>
       </div>
       <UserFilters
@@ -238,22 +235,8 @@ export default async function UsersPage({
           })}
         </ul>
       </section>
-      <div id="create-user" className="scroll-mt-20" tabIndex={-1}>
-        <UserForm
-          canManageAdminRoles={canManageAdminRoles}
-          campusOptions={admin.campusOptions}
-          gradeLevelOptions={admin.gradeLevelOptions}
-          homeroomOptions={admin.homeroomOptions}
-          organizationOptions={admin.organizationOptions}
-        />
-        <Button asChild variant="outline" className="mt-4 min-h-11"><a href="#user-results">Back to results</a></Button>
-      </div>
     </div>
   )
-}
-
-function roleName(role: string) {
-  return role.toLowerCase().split("_").map(word => word[0].toUpperCase() + word.slice(1)).join(" ")
 }
 
 function UserDeletionStatusBanners({

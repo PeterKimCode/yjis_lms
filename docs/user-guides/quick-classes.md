@@ -61,10 +61,16 @@
 
 ![수업이 미리 선택된 새 학생 등록 화면과 Create & enroll 버튼](quick-classes/new.png)
 
-계정만 만들려면 **Users → New student**에서 **Class**를 비워 두고 **Create student**를 누르세요. 이미 사용 중인 로그인 ID라면 기존 학생과 같은 사람인지 먼저 확인하세요.
+**Users → Create user**에서도 같은 양식을 엽니다. **Role**에서 **Student**를 선택하세요. 계정만 만들 때는 **Class**를 **Account only**로 두고 **Create student**를 누르세요. 수업을 고르고 **Create & enroll**을 누르면 계정과 등록이 함께 저장됩니다. 이미 사용 중인 로그인 ID라면 기존 학생과 같은 사람인지 먼저 확인하세요.
+
+## 학생 이름이 등록 목록에 없을 때
+
+1. **Enrolled**에서 이미 등록된 학생인지 확인하세요. 과거 수강 기록의 상태를 고치려면 **Classes → Manage**에서 기존 기록을 찾으세요.
+2. **Users → 학생 이름 → Account details**에서 학교, **Campus(캠퍼스)**, **Student** 역할과 **Active**를 확인하세요. 캠퍼스 전용 수업에는 그 캠퍼스 학생만 직접 등록합니다. 소속이 실제와 다를 때만 고치고 **Save**를 누르세요.
+3. 이미 신청한 학생은 **Enrollment requests**에서 처리하세요. 다른 학교 학생은 모집을 연 수업에 **Browse classes → Apply for class**로 직접 신청한 뒤 승인을 받아야 합니다.
+4. **Classes → Enroll students**를 다시 열고 이름을 검색하세요. **Manage → Enroll student**에서 한 명씩 등록할 때는 이름을 직접 선택하세요. 검색을 바꾸면 이전 선택이 풀립니다.
 
 ## 교수와 학생의 화면에서 마무리합니다
 
-- 담당 교수의 **Classes**에서 **상담심리학 (A)**를 열고 **Students**에서 등록한 학생을 확인하세요.
-- 등록한 학생의 **My classes**에 같은 수업이 보이는지 확인하세요.
-- 학생이 목록에 없으면 학교와 캠퍼스, **Enrolled** 명단을 확인하세요. 학생이 이미 수강 신청을 하고 기다리는 중이면 **Enrollment requests**에서 처리하세요.
+- 담당 교수의 **Overview → Classes**에서 **상담심리학 (A)**를 열고 **Students**에서 등록한 학생을 확인하세요.
+- 등록한 학생의 **Overview → My classes**에 같은 수업이 보이는지 확인하세요.

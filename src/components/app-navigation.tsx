@@ -165,7 +165,8 @@ function MobileBottomNavigation({
   return (
     <nav aria-label="Mobile navigation" className="mobile-navigation fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t bg-white pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] md:hidden">
       <MobileNavLink href={dashboardHref} icon={<Home />} label="Home" />
-      <MobileNavLink href={classHref} icon={<BookOpen />} label={dashboardHref === "/parent" ? "Children" : "Classes"} />
+      <MobileNavLink href={classHref} icon={<BookOpen />} label={dashboardHref === "/parent" ? "Children" : "Classes"}
+        activePath={dashboardHref === "/parent" ? "/parent/students" : `${dashboardHref}/classes`} />
       {dashboardHref === "/student" && <MobileNavLink href="/student/tasks" icon={<NotebookPen />} label="Tasks" />}
       <MobileNavLink
         badge={unreadMessages}
@@ -184,11 +185,13 @@ function MobileBottomNavigation({
 }
 
 function MobileNavLink({
+  activePath,
   badge,
   href,
   icon,
   label,
 }: {
+  activePath?: string
   badge?: number
   href: string
   icon: ReactNode
@@ -196,6 +199,7 @@ function MobileNavLink({
 }) {
   return (
     <CurrentNavLink
+      activePath={activePath}
       exact={label === "Home"}
       className="relative flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-md py-1 text-[13px] font-medium hover:bg-sidebar aria-[current=page]:bg-sidebar aria-[current=page]:text-primary"
       href={href}
@@ -231,7 +235,8 @@ function getDashboardHref(roles: string[]) {
 }
 
 function getClassHref(dashboardHref: ReturnType<typeof getDashboardHref>) {
-  if (dashboardHref === "/parent") return "/parent/students"
+  if (dashboardHref === "/parent") return "/parent#family"
+  if (dashboardHref === "/student" || dashboardHref === "/instructor") return `${dashboardHref}#classes`
   if (dashboardHref === "/") return "/"
   return `${dashboardHref}/classes`
 }
