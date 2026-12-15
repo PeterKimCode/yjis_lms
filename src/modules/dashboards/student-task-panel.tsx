@@ -63,11 +63,14 @@ export async function StudentTaskPanel({ groups, full = false }: { groups: Secti
   if (!full) {
     const tasks = priorityTasks(groups)
     return <section className="min-w-0">
-      <div className="flex flex-wrap items-center justify-between gap-1 border-b border-slate-400 pb-1">
+      <div className="flex flex-wrap items-center justify-between gap-1 border-b pb-1">
         <h2 className="text-xl font-semibold">{ko ? "내 할 일" : "Your tasks"}</h2>
         <Link className="inline-flex min-h-11 items-center px-1 text-sm font-semibold text-primary underline underline-offset-4" href="/student/tasks">{ko ? "전체 할 일" : "All tasks"}</Link>
       </div>
-      {tasks.length ? list(tasks) : <p className="py-5 text-muted-foreground">{ko ? "남은 할 일이 없습니다." : "All caught up. No pending tasks."}</p>}
+      {tasks.length ? list(tasks) : <p className="flex items-center gap-2 py-4 text-muted-foreground">
+        <CircleCheck className="size-5 shrink-0 text-[#22624C]" aria-hidden />
+        {ko ? "남은 할 일이 없습니다." : "All caught up. No pending tasks."}
+      </p>}
       {groups.overdue.length > 0 && <Link href="/student/tasks#overdue" className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-[#973328] underline underline-offset-4">
         <CircleAlert aria-hidden className="size-4" />{ko ? "마감 지난 할 일" : "Past deadline"} ({groups.overdue.length})
       </Link>}

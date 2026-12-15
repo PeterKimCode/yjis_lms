@@ -22,6 +22,7 @@ export function DashboardPage({
   children,
   tone = "default",
   userName,
+  compact = false,
 }: {
   title: string
   description: string
@@ -29,11 +30,12 @@ export function DashboardPage({
   children: ReactNode
   tone?: "default" | "admin" | "instructor" | "student" | "parent"
   userName?: string
+  compact?: boolean
 }) {
   return (
     <main className={`min-w-0 flex-1 px-4 py-8 sm:px-6 lg:px-10 lg:py-10 ${getPageToneClass(tone)}`}>
-      <div className="mx-auto min-w-0 w-full max-w-[1600px] space-y-6">
-        <div className="flex flex-col gap-4 pb-4 sm:flex-row sm:items-start sm:justify-between">
+      <div className={`mx-auto min-w-0 w-full ${compact ? "max-w-[1216px] space-y-5" : "max-w-[1600px] space-y-6"}`}>
+        <div className={`flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between ${compact ? "" : "pb-4"}`}>
           <div className="min-w-0 space-y-3">
             {userName ? <p className="text-sm font-medium text-muted-foreground">{title}</p> : null}
             <h1 className="break-words text-2xl font-semibold sm:text-3xl">{userName ? `Welcome back, ${userName}` : title}</h1>
@@ -44,6 +46,13 @@ export function DashboardPage({
       </div>
     </main>
   )
+}
+
+export function LessonMeter({ percent, label }: { percent: number; label: string }) {
+  return <div className="h-2 overflow-hidden rounded-full bg-[#e5e7e4]" role="progressbar"
+    aria-label={label} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
+    <div className="h-full bg-[#22624C]" style={{ width: `${percent}%` }} />
+  </div>
 }
 
 export function MetricCard({

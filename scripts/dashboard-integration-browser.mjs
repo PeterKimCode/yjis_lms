@@ -48,6 +48,52 @@ async function checkWidths(page) {
   }
 }
 
+async function checkWidgetBounds(page, grid, widths) {
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 860 })
+    const issue = await grid.evaluate(async root => {
+      await document.fonts.ready
+      await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+      const bounds = root.getBoundingClientRect()
+      const footer = document.querySelector("footer").getBoundingClientRect().top
+      const items = [...root.querySelectorAll(".bento-widget")].map(el => el.getBoundingClientRect())
+      if (document.documentElement.scrollWidth > innerWidth) return "page wider than viewport"
+      if (items.some(item => item.left < bounds.left - 1 || item.right > bounds.right + 1)) return "widget clipped"
+      if (items.some(item => item.bottom > footer + 1)) return "widget overlaps footer"
+      if (items.some((a, i) => items.slice(i + 1).some(b =>
+        Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
+        Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1))) return "widgets overlap"
+      return ""
+    })
+    assert.equal(issue, "", page.url() + " at " + width + "px " + issue)
+  }
+}
+
+async function checkWidgets(page) {
+  const grid = main(page).locator(".bento-container")
+  const titles = grid.locator(".bento-widget-header > h3")
+  await titles.first().waitFor()
+  const initial = await titles.allTextContents()
+  assert(initial.length >= 2)
+  await checkWidgetBounds(page, grid, [1440, 320, 390, 768, 1024, 1440])
+  // Switch directly to editing after a resize, before the next observer frame.
+  await page.setViewportSize({ width: 320, height: 860 })
+  await button(main(page), "Customize").press("Enter")
+  await button(grid, "Move " + initial[0]).press("ArrowDown")
+  await button(main(page), "Done").click()
+  await page.reload({ waitUntil: "networkidle" })
+  await main(page).locator('.bento-container[data-auto="false"]').waitFor()
+  assert.equal(await titles.first().textContent(), initial[1])
+  await checkWidgetBounds(page, grid, [320, 1200, 768, 320])
+  assert.equal(await titles.first().textContent(), initial[1])
+  await button(main(page), "Customize").click()
+  await button(main(page), "Restore default layout").press("Enter")
+  await button(main(page), "Done").click()
+  await main(page).locator('.bento-container[data-auto="true"]').waitFor()
+  assert.deepEqual(await titles.allTextContents(), initial)
+  await page.setViewportSize({ width: 1440, height: 860 })
+}
+
 async function classDashboard(role) {
   const page = await signIn(role)
   const classLink = link(list(page), section)
@@ -65,8 +111,7 @@ async function classDashboard(role) {
   await button(main(page), "Customize").waitFor()
   await page.reload({ waitUntil: "networkidle" })
   await button(main(page), "Show class list").waitFor()
-  await button(main(page), "Customize").click()
-  await button(main(page), "Done").click()
+  await checkWidgets(page)
 
   // Old bookmarks must override the widget preference without losing the search.
   await visit(page, `/${role}/classes?q=Introduction&source=test`)
@@ -122,6 +167,7 @@ async function familyDashboard() {
   const id = path.split("/").pop()
   await main(page).locator("#classes").getByRole("link", { name: section, exact: true }).waitFor()
   await checkWidths(page)
+  await checkWidgets(page)
   await child.press("Enter")
   await page.waitForURL(url => url.pathname === path)
   assert.equal(await child.getAttribute("aria-current"), "page")

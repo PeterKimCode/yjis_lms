@@ -1,42 +1,66 @@
-.bento-section { min-width: 0; margin-block: 2rem; }
-/* The grid measures its new width one frame after a viewport resize. Keep
-   the previous positions inside the widget area during that transition. */
-.bento-container { min-width: 0; overflow-x: clip; overflow-clip-margin: 6px; }
+.bento-section { min-width: 0; }
+.bento-container { min-width: 0; container-type: inline-size; overflow-x: clip; overflow-clip-margin: 6px; }
+.bento-container .react-grid-layout,
 .bento-container:not(.is-editing) .react-grid-item { transition: none; }
+
+/* Keep the same mounted controls and drafts when entering Customize. Only
+   the automatic view replaces react-grid-layout's inline pixel geometry. */
+.bento-container[data-auto="true"] > :is(.react-grid-layout, .bento-placeholder) {
+  display: flex; flex-wrap: wrap; gap: 12px; height: auto !important;
+}
+.bento-container[data-auto="true"] .bento-widget {
+  position: static !important; transform: none !important; width: auto !important; height: auto !important;
+  flex: 1 1 100%;
+}
+@container (min-width: 21rem) {
+  .bento-container[data-auto="true"] .bento-widget[data-kind="metric"] { flex-basis: calc(50% - 6px); }
+}
+@container (21rem <= width < 31rem) {
+  .bento-container[data-auto="true"] .bento-widget[data-kind="metric"] .bento-widget-header { min-height: 3.5rem; }
+}
+@container (min-width: 53rem) {
+  .bento-container[data-auto="true"] .bento-widget[data-cols="3"] { flex-basis: calc(25% - 9px); }
+  .bento-container[data-auto="true"] .bento-widget[data-cols="4"] { flex-basis: calc((100% - 24px) / 3); }
+  .bento-container[data-auto="true"] .bento-widget[data-cols="8"] { flex-basis: calc((200% - 12px) / 3); }
+}
 .bento-widget {
   display: flex; flex-direction: column; min-width: 0; min-height: 0;
-  border: 1px solid #D7DDE2; border-radius: 8px; background: #FFFFFF;
-  box-shadow: 0 2px 0 #E5E7EB; color: #2F3A3F;
+  border: 1px solid #D7DDE2; border-radius: 8px; background: #FFF; color: #2F3A3F;
 }
-.bento-widget[data-accent="blue"] { background: #FFFFFF; border-color: #D7DDE2; }
-.bento-widget[data-accent="mint"] { background: #FFFFFF; border-color: #D7DDE2; }
-.bento-widget[data-accent="rose"] { background: #FFFFFF; border-color: #D7DDE2; }
 .bento-widget-header {
-  display: flex; align-items: center; gap: 10px; flex: 0 0 auto;
-  min-height: 48px; padding: 10px 18px; border-bottom: 1px solid rgb(24 24 27 / 7%);
+  display: flex; align-items: center; gap: 8px; flex: 0 0 auto;
+  min-height: 44px; padding: 12px 16px; border-bottom: 1px solid #E5E7EB;
 }
-.bento-marker { width: 9px; height: 9px; border: 2px solid #2F3A3F; border-radius: 2px; flex-shrink: 0; }
-.bento-widget[data-accent="blue"] .bento-marker { background: #C97D5B; }
-.bento-widget[data-accent="mint"] .bento-marker { background: #7FA38A; }
-.bento-widget-body { flex: 1; min-height: 0; min-width: 0; overflow: auto; padding: 20px; border-radius: 0 0 8px 8px; scrollbar-width: thin; }
+.bento-widget-body { flex: 1; min-height: 0; min-width: 0; overflow: auto; padding: 16px; border-radius: 0 0 8px 8px; scrollbar-width: thin; }
 .bento-widget-body > [data-slot="card"], .bento-widget-body > a > [data-slot="card"] { border: 0; background: transparent; box-shadow: none; padding: 0; gap: 0; }
 .bento-widget-body > a { display: block; height: 100%; }
+.bento-widget[data-kind="metric"] .bento-widget-header { padding-bottom: 4px; border: 0; }
+.bento-widget[data-kind="metric"] .bento-widget-body { padding-top: 4px; }
 .bento-widget[data-kind="metric"] [data-slot="card-header"] { display: none; }
 .bento-widget[data-kind="metric"] [data-slot="card-content"] { padding: 0; }
-.bento-widget[data-kind="metric"] [data-slot="card-content"] > div { font-size: 32px; line-height: 1.2; overflow-wrap: anywhere; }
-.bento-widget[data-kind="metric"] [data-slot="card-content"] > p { margin-top: 12px; font-size: 13px; }
-.bento-drag-handle { display: grid; place-items: center; width: 30px; height: 30px; flex-shrink: 0; touch-action: none; cursor: grab; color: #444; border-radius: 4px; }
+.bento-widget[data-kind="metric"] [data-slot="card-content"] > div {
+  font-size: 1.5rem; font-variant-numeric: tabular-nums; line-height: 1.25; overflow-wrap: anywhere;
+}
+.bento-widget[data-kind="metric"]:has(a:hover, a:focus-visible) { border-color: #92482D; }
+.bento-widget[data-kind="metric"] a:focus-visible { outline-offset: -2px; }
+.bento-drag-handle { display: grid; place-items: center; width: 44px; height: 44px; flex-shrink: 0; touch-action: none; cursor: grab; color: #444; border-radius: 4px; }
 .bento-drag-handle:active { cursor: grabbing; }
-.is-editing .bento-widget { border: 1px dashed #7C6A52; }
+.is-editing .bento-widget { container: widget / inline-size; border: 1px dashed #7C6A52; }
 .is-editing .bento-widget-header { background: rgb(255 255 255 / 60%); }
+/* Give the title its own row when the two editing controls would crowd it. */
+@container widget (max-width: 17rem) {
+  .is-editing .bento-widget-header {
+    flex-wrap: wrap; justify-content: space-between; row-gap: 0; padding: 2px 8px 4px;
+  }
+  .is-editing .bento-widget-header h3 { order: 1; flex-basis: 100%; padding-inline: 8px; }
+}
 .bento-container .react-grid-item.react-grid-placeholder { background: #E9B97A; opacity: .4; border: 2px dashed #8D472F; border-radius: 8px; }
 .bento-container .react-resizable-handle { width: 26px; height: 26px; touch-action: none; z-index: 5; }
 .bento-container .react-resizable-handle::after { border-color: #2F3A3F; right: 7px; bottom: 7px; width: 7px; height: 7px; }
 .bento-container .react-grid-item.react-draggable-dragging { box-shadow: 4px 6px 0 rgb(24 24 27 / 20%); }
 @media (max-width: 599px) {
-  .bento-widget-body { padding: 16px; }
-  .bento-drag-handle { width: 44px; height: 44px; }
-  .bento-widget-header { padding: 8px 14px; }
+  .bento-widget-body { padding: 12px; }
+  .bento-widget-header { padding: 8px 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .bento-container .react-grid-item { transition: none !important; }

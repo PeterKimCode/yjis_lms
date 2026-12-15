@@ -1,5 +1,6 @@
 import Link from "next/link"
 import { CircleAlert, CircleCheck, Clock } from "lucide-react"
+import { Button } from "@/components/ui/button"
 import type { getParentStudentDetail } from "@/modules/dashboards/data"
 import { formatDateTimeInTimeZone } from "@/lib/timezone"
 import { getSubmissionStatus } from "@/modules/assignments/status"
@@ -9,6 +10,11 @@ import { AttendanceBadge, attendanceStyle } from "@/modules/attendance/status-di
 import { SchoolNotice } from "@/modules/dashboards/school-notice"
 import type { childSummaries } from "./child-summaries"
 import { AskTeacher, FamilyContact } from "./family-contact"
+
+export function familyDateTime(value: Date | null | undefined, timeZone: string, ko: boolean) {
+  if (!ko || !value) return formatDateTimeInTimeZone(value, timeZone)
+  return new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short", timeZone }).format(value)
+}
 
 type Child = Awaited<ReturnType<typeof childSummaries>>[number]
 
@@ -29,65 +35,72 @@ function TodayStatus({ child, ko }: { child: Child; ko: boolean }) {
 }
 
 export function ChildTabs({ students, studentId, ko }: { students: Child[]; studentId: string; ko: boolean }) {
-  const action = "inline-flex min-h-11 items-center text-sm font-semibold text-primary underline underline-offset-4"
   const current = students.find(student => student.id === studentId)
+  const multiple = students.length > 1
   return (
-    <div id="children" className="min-w-0 scroll-mt-24 space-y-4 wrap-anywhere">
+    <div id="children" className="@container min-w-0 scroll-mt-24 space-y-3 wrap-anywhere">
       <nav aria-label={ko ? "자녀 선택" : "Choose student"}
-        className={"grid gap-4 " + (students.length > 1 ? "lg:grid-cols-2" : "")}>
+        className={"grid gap-4 " + (multiple ? "@min-[44rem]:grid-cols-2" : "")}>
         {students.map(student => {
           const path = "/parent/students/" + student.id
           const selected = student.id === studentId
           const anchor = (hash: string) => (selected ? "" : path) + hash
           const { missing, exam } = student
-          return <section key={student.id} className={"flex min-w-0 flex-col rounded-xl border p-4 " +
-            (selected && students.length > 1 ? "border-primary" : "")}>
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          return <section key={student.id} className={"@container/child flex min-w-0 flex-col rounded-lg border bg-white px-4 pb-4 pt-2 " +
+            (selected && multiple ? "border-primary" : "")}>
+            <div className="flex flex-wrap items-center justify-between gap-x-3">
               <h2 className="min-w-0 text-xl font-semibold">
                 <Link href={path} aria-current={selected ? "page" : undefined}
-                  className="inline-flex min-h-11 items-center hover:underline aria-[current=page]:text-primary">{student.name}</Link>
+                  className="inline-flex min-h-11 items-center gap-2 hover:underline aria-[current=page]:text-primary">
+                  {selected && multiple && <CircleCheck aria-hidden className="size-5 shrink-0" />}{student.name}
+                </Link>
               </h2>
-              <Link href={anchor("#school-attendance")} className="flex min-h-11 flex-wrap items-center gap-2 text-sm hover:underline">
-                {student.date} {student.checkedIn}<TodayStatus child={student} ko={ko} />
+              <Link href={anchor("#school-attendance")} className="flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm tabular-nums hover:underline">
+                <time dateTime={student.date}>{student.date}</time>
+                {student.checkedIn && <strong>{student.checkedIn}</strong>}
+                <TodayStatus child={student} ko={ko} />
               </Link>
             </div>
-            <dl className="flex-1 divide-y">
-              <div className="flex flex-wrap items-center justify-between gap-x-3 py-2">
-                <dt className={"min-w-0 flex-1 basis-44 " + (missing.length ? "font-semibold text-rose-900" : "")}>
-                  {ko ? "미제출 과제 " + missing.length + "건" : missing.length + " missing assignment" + (missing.length === 1 ? "" : "s")}
-                  {missing.length > 0 && <span className="block text-sm font-normal text-muted-foreground">{missing[0]}{missing.length > 1 &&
+            <div className="mt-1 grid flex-1 items-center gap-3 border-t pt-3 @min-[42rem]/child:grid-cols-[1fr_auto]">
+              <div className="grid min-w-0 gap-2 @min-[15.5rem]/child:grid-cols-2 @min-[18rem]/child:gap-4">
+                <Link className="group block min-w-0 text-sm" href={anchor("#assignments")}>
+                  <span className="block font-semibold text-primary underline-offset-4 group-hover:underline">{ko ? "과제 확인" : <><span className="@max-[18rem]/child:sr-only">View </span>Assignments</>}</span>
+                  <span className={missing.length ? "font-semibold text-rose-900" : "text-muted-foreground"}>
+                    {ko ? "미제출 " + missing.length + "건" : missing.length + " missing"}
+                  </span>
+                  {missing.length > 0 && <span className="block text-muted-foreground">{missing[0]}{missing.length > 1 &&
                     (ko ? " 외 " + (missing.length - 1) + "건" : " +" + (missing.length - 1))}</span>}
-                </dt>
-                <dd><Link className={action} href={anchor("#assignments")}>{ko ? "과제 확인" : "View assignments"}</Link></dd>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-x-3 py-2">
-                <dt className="min-w-0 flex-1 basis-44">
+                </Link>
+                <Link className="group block min-w-0 text-sm"
+                  href={exam ? path + "/classes/" + exam.classId + "?tab=assessments&view=quizzes&quizId=" + exam.id : anchor("#exams")}>
+                  <span className="block font-semibold text-primary underline-offset-4 group-hover:underline">{ko ? "시험 확인" : <><span className="@max-[18rem]/child:sr-only">View </span>Exams</>}</span>
                   {exam ? <>
-                    <strong>{ko ? "다음 시험 · " : "Next exam · "}{exam.title}</strong>
-                    <time dateTime={exam.opensAt.toISOString()} className="block text-sm text-muted-foreground">
-                      {new Intl.DateTimeFormat(ko ? "ko-KR" : "en-US", { dateStyle: "medium", timeStyle: "short", timeZone: exam.timezone }).format(exam.opensAt)}
+                    <span className="block font-semibold">{ko ? "다음 시험 · " : "Next · "}{exam.title}</span>
+                    <time dateTime={exam.opensAt.toISOString()} className="block text-muted-foreground">
+                      {familyDateTime(exam.opensAt, exam.timezone, ko)}
                     </time>
-                  </> : ko ? "예정된 시험 없음" : "No upcoming exam scheduled"}
-                </dt>
-                <dd><Link className={action} href={exam ? path + "/classes/" + exam.classId + "?tab=assessments&view=quizzes&quizId=" + exam.id : anchor("#exams")}>
-                  {ko ? "시험 확인" : "View exams"}</Link></dd>
+                  </> : <span className="text-muted-foreground">{ko ? "예정된 시험 없음" : "None scheduled"}</span>}
+                </Link>
               </div>
-            </dl>
-            <div className="flex flex-wrap items-center gap-3 border-t pt-3">
-              <Link className="inline-flex min-h-11 items-center rounded-lg border border-input px-4 font-semibold hover:bg-muted"
-                href={anchor("#student-records")}>{ko ? "상세 보기" : "View details"}</Link>
-              {student.canContact && <Link className={action} href={anchor("#contact-teacher")}>{ko ? "교사 문의" : "Contact teacher"}</Link>}
+              <div className={"grid gap-2 @max-[42rem]/child:self-end " + (student.canContact ? "@min-[15.5rem]/child:grid-cols-2" : "")}>
+                <Button asChild variant="outline" className="px-1 text-sm @min-[42rem]/child:px-4">
+                  <Link href={anchor("#student-records")}>{ko ? "상세 보기" : "View details"}</Link>
+                </Button>
+                {student.canContact && <Button asChild variant={selected ? "default" : "outline"} className="px-1 text-sm @min-[42rem]/child:px-4">
+                  <Link href={anchor("#contact-teacher")}>{ko ? "교사 문의" : "Contact teacher"}</Link>
+                </Button>}
+              </div>
             </div>
           </section>
         })}
       </nav>
-      <div id="student-records" className="flex scroll-mt-24 flex-wrap items-center justify-between gap-x-4 border-b">
-        <h2 className="text-lg font-semibold">{current?.name} · {ko ? "상세 기록" : "Student records"}</h2>
-        <nav aria-label={ko ? "상세 기록" : "Student records"} className="flex flex-wrap items-center gap-x-5">
-          <a className={action} href="#classes">{ko ? "수업과 성적" : "Classes & grades"}</a>
-          <a className={action} href="#exams">{ko ? "시험과 퀴즈" : "Exams / Quiz"}</a>
-          <a className={action} href="#documents">{ko ? "증명서" : "Documents"}</a>
-          {students.length > 1 && <a className={action} href="#family">{ko ? "자녀 비교" : "Compare students"}</a>}
+      <div id="student-records" className="flex scroll-mt-24 flex-wrap items-center justify-between gap-x-4 rounded-md bg-[#F7F8FA] px-3 sm:px-4">
+        <h2 className="pt-2 text-base font-semibold @min-[40rem]:py-2">{multiple && current?.name + " · "}{ko ? "상세 기록" : "Student records"}</h2>
+        <nav aria-label={ko ? "상세 기록" : "Student records"} className="flex w-full flex-wrap items-center justify-between gap-x-3 @min-[40rem]:w-auto @min-[40rem]:gap-x-5">
+          <a className={moreLink} href="#classes">{ko ? "수업과 성적" : "Classes & grades"}</a>
+          <a className={moreLink} href="#exams">{ko ? "시험과 퀴즈" : "Exams"}</a>
+          <a className={moreLink} href="#documents">{ko ? "증명서" : "Documents"}</a>
+          {multiple && <a className={moreLink} href="#family">{ko ? "자녀 비교" : "Compare students"}</a>}
         </nav>
       </div>
     </div>
@@ -95,10 +108,12 @@ export function ChildTabs({ students, studentId, ko }: { students: Child[]; stud
 }
 
 export type FamilyStudent = NonNullable<Awaited<ReturnType<typeof getParentStudentDetail>>>
-const sectionTitle = "border-b border-slate-400 pb-3 text-xl font-semibold"
-const row = "flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b py-3"
+const sectionTitle = "flex flex-wrap items-center justify-between gap-x-3 border-b"
+const moreLink = "inline-flex min-h-11 items-center text-sm font-semibold text-primary underline-offset-4 hover:underline"
+const row = "flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b py-2 last:border-0"
 
-export function AssignmentStatus({ value }: { value: ReturnType<typeof getSubmissionStatus> }) {
+export function AssignmentStatus({ value, ko }: { value: ReturnType<typeof getSubmissionStatus>; ko: boolean }) {
+  const labels = { Missing: "기한 초과 미제출", "Not submitted": "미제출", Submitted: "제출 완료", Graded: "채점 완료", Late: "지각 제출" }
   const missing = value === "Missing"
   const success = value === "Submitted" || value === "Graded"
   const Icon = missing ? CircleAlert : success ? CircleCheck : Clock
@@ -106,12 +121,13 @@ export function AssignmentStatus({ value }: { value: ReturnType<typeof getSubmis
     <span className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-sm font-semibold ${
       missing ? "bg-rose-50 text-rose-900" : success ? "bg-emerald-50 text-emerald-900" : "bg-amber-50 text-amber-950"
     }`}>
-      <Icon className="size-4" aria-hidden />{value}
+      <Icon className="size-4 shrink-0" aria-hidden />{ko ? labels[value] : value}
     </span>
   )
 }
 
-export function FamilyOverview({ student, preferredClass, now }: {
+export function FamilyOverview({ student, preferredClass, now, ko }: {
+  ko: boolean
   now: Date
   student: FamilyStudent
   preferredClass?: string
@@ -126,10 +142,10 @@ export function FamilyOverview({ student, preferredClass, now }: {
   const today = organization.schoolAttendanceRecords.find(record => record.schoolDate === date.date)
   const recent = organization.schoolAttendanceRecords.filter(record => record.schoolDate < date.date)
   const previous = recent.find(record => record.status === "ABSENT") ?? recent[0]
-  const checkedIn = (value: Date | null) => value ? `Checked in ${minuteLabel(schoolTime(value, organization.timezone).minute)}` : null
-  const noSession = phase === "setup" ? "School attendance has not been set up yet."
-    : phase === "closed-day" ? "No school check-in scheduled today."
-    : phase === "before" ? "School check-in has not opened yet." : null
+  const checkedIn = (value: Date | null) => value ? (ko ? "등교 " : "Checked in ") + minuteLabel(schoolTime(value, organization.timezone).minute) : null
+  const noSession = phase === "setup" ? (ko ? "학교에서 등교 시간을 설정하기 전입니다." : "School attendance has not been set up yet.")
+    : phase === "closed-day" ? (ko ? "오늘은 등교 일정이 없습니다." : "No school check-in scheduled today.")
+    : phase === "before" ? (ko ? "아직 등교 시작 전입니다." : "School check-in has not opened yet.") : null
   const classes = student.enrollments.filter(item => item.status === "ENROLLED").map(item => item.classSection)
   const assignments = classes.flatMap(section => section.assignments.map(item => ({
     ...item, section, status: getSubmissionStatus({ dueAt: item.dueAt, score: item.submissions[0]?.score, submittedAt: item.submissions[0]?.submittedAt }),
@@ -150,57 +166,63 @@ export function FamilyOverview({ student, preferredClass, now }: {
   const absentClass = enrollment?.classSection
 
   return (
-    <div className="min-w-0 space-y-6 [overflow-wrap:anywhere]">
-      <FamilyContact studentId={student.id} key={student.id} studentName={student.name} teachers={teachers} preferredClass={preferredClass}>
-        <div className="grid min-w-0 gap-6 md:grid-cols-2">
+    <div className="@container min-w-0 space-y-5 wrap-anywhere">
+      <FamilyContact studentId={student.id} key={student.id} studentName={student.name} teachers={teachers} preferredClass={preferredClass} ko={ko}>
+        <div className="grid min-w-0 gap-4 @min-[42rem]:grid-cols-2 @min-[42rem]:gap-6">
           <section className="min-w-0 scroll-mt-24" id="school-attendance">
-            <h2 className={sectionTitle}>School attendance</h2>
+            <div className={sectionTitle}>
+              <h2 className="text-xl font-semibold">{ko ? "등교 현황" : "School attendance"}</h2>
+              <Link href="#attendance-history" className={moreLink} aria-label={ko ? "등교 기록" : "Attendance history"}>{ko ? "등교 기록" : "History"}</Link>
+            </div>
             <div className={row}>
-              <div>
-                <strong>Today</strong>
-                <div className="text-sm text-muted-foreground">{noSession && !today ? noSession : checkedIn(today?.checkedInAt ?? null) ?? date.date}</div>
+              <div className="flex min-w-0 flex-1 basis-32 flex-wrap items-baseline gap-x-3">
+                <strong>{ko ? "오늘" : "Today"}</strong>
+                <span className="text-sm text-muted-foreground">{noSession && !today ? noSession : checkedIn(today?.checkedInAt ?? null) ?? date.date}</span>
               </div>
-              {today || !noSession ? <AttendanceBadge school status={today?.status ?? "PENDING"} /> : null}
+              {today || !noSession ? <AttendanceBadge school ko={ko} status={today?.status ?? "PENDING"} /> : null}
             </div>
             {previous && (
               <div className={row}>
-                <div>
-                  <strong>{previous.schoolDate}</strong>
-                  <div className="text-sm text-muted-foreground">{checkedIn(previous.checkedInAt) ?? "School attendance"}</div>
+                <div className="flex min-w-0 flex-1 basis-32 flex-wrap items-baseline gap-x-3">
+                  <time dateTime={previous.schoolDate} className="font-medium tabular-nums">{previous.schoolDate}</time>
+                  {previous.checkedInAt && <span className="text-sm text-muted-foreground">{checkedIn(previous.checkedInAt)}</span>}
                 </div>
-                <AttendanceBadge status={previous.status} school />
+                <AttendanceBadge status={previous.status} ko={ko} school />
               </div>
             )}
-            <h3 className="mt-4 font-semibold">Class attendance</h3>
+            <h3 className="mt-3 font-semibold">{ko ? "수업 출결" : "Class attendance"}</h3>
             {record && absentClass ? (
               <div className={row}>
                 <div className="min-w-0 flex-1 basis-36">
                   <Link className="font-medium text-primary underline underline-offset-4" href={`${path}/classes/${absentClass.id}?tab=attendance`}>{absentClass.name}</Link>
-                  <div className="text-sm text-muted-foreground">{formatDateTimeInTimeZone(record.attendanceSession.takenAt, absentClass.organization.timezone)}</div>
+                  <div className="text-sm text-muted-foreground">{familyDateTime(record.attendanceSession.takenAt, absentClass.organization.timezone, ko)}</div>
                 </div>
-                <AttendanceBadge status={record.status} />
-                {absence && enrollment?.status === "ENROLLED" && absentClass.instructors.length > 0 && <AskTeacher classId={absentClass.id} subject={`${absentClass.name} attendance`} />}
+                <div className="flex flex-wrap items-center gap-x-2 sm:flex-col sm:items-end">
+                  <AttendanceBadge status={record.status} ko={ko} />
+                  {absence && enrollment?.status === "ENROLLED" && absentClass.instructors.length > 0 && <AskTeacher ko={ko} classId={absentClass.id} subject={absentClass.name + (ko ? " 출결" : " attendance")} />}
+                </div>
               </div>
-            ) : <p className="py-3 text-muted-foreground">No class attendance records yet.</p>}
-            <Link href="#attendance-history" className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline underline-offset-4">Attendance history</Link>
+            ) : <p className="py-2 text-sm text-muted-foreground">{ko ? "아직 수업 출결 기록이 없습니다." : "No class attendance records yet."}</p>}
           </section>
           <section className="min-w-0">
-            <h2 className={sectionTitle}>Assignments{missing > 0 ? ` (${missing} missing)` : ""}</h2>
-            {!assignments.length && <p className="py-3 text-muted-foreground">No assignments yet.</p>}
+            <div className={sectionTitle}>
+              <h2 className="text-xl font-semibold">{ko ? "과제" : "Assignments"}{missing > 0 && <span className="ml-2 text-sm text-rose-900">{ko ? `미제출 ${missing}건` : `${missing} missing`}</span>}</h2>
+              <Link href="#assignments" className={moreLink}>{ko ? "과제 전체" : "All assignments"}</Link>
+            </div>
+            {!assignments.length && <p className="py-2 text-sm text-muted-foreground">{ko ? "아직 등록된 과제가 없습니다." : "No assignments yet."}</p>}
             {assignments.slice(0, 3).map(item => (
               <div className={row} key={item.id}>
                 <div className="min-w-0 flex-1 basis-40">
                   <Link href={`${path}/classes/${item.section.id}?tab=assessments&view=assignments`} className="font-semibold hover:underline">{item.title}</Link>
                   <div className="text-sm text-muted-foreground">{item.section.name}</div>
-                  {item.dueAt && <div className="text-sm text-muted-foreground">Due {formatDateTimeInTimeZone(item.dueAt, item.section.organization.timezone)}</div>}
+                  {item.dueAt && <div className="text-sm text-muted-foreground">{ko ? "마감 " : "Due "}{familyDateTime(item.dueAt, item.section.organization.timezone, ko)}</div>}
                 </div>
                 <div className="flex flex-wrap items-center gap-x-2 sm:flex-col sm:items-end">
-                  <AssignmentStatus value={item.status} />
-                  {item.section.instructors.length > 0 && <AskTeacher classId={item.section.id} subject={item.title} />}
+                  <AssignmentStatus value={item.status} ko={ko} />
+                  {item.section.instructors.length > 0 && <AskTeacher ko={ko} classId={item.section.id} subject={item.title} />}
                 </div>
               </div>
             ))}
-            <Link href="#assignments" className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline underline-offset-4">All assignments</Link>
           </section>
         </div>
         <SchoolNotice organizationId={organizationId} />

@@ -227,6 +227,28 @@ try {
   const academic = await signIn(staff)
   assert.equal(await academic.getByLabel("Choose school",{exact:true}).count(),0)
   await widths(academic,"academic")
+  // With four metrics across, long titles must stay clear of both edit buttons.
+  await academic.setViewportSize({ width: 1200, height: 900 })
+  await academic.context().addCookies([{ name: "lms-size", value: "20", url: base }])
+  await academic.reload({ waitUntil: "networkidle" })
+  await button(academic, "Customize").press("Enter")
+  const headers = academic.locator(".is-editing .bento-widget-header")
+  await headers.first().waitFor()
+  assert.equal(await academic.evaluate(() => getComputedStyle(document.documentElement).fontSize), "20px")
+  const crowded = await headers.evaluateAll(rows => rows.flatMap(row => {
+    const title = row.querySelector("h3")
+    const range = document.createRange()
+    range.selectNodeContents(title)
+    const text = range.getBoundingClientRect()
+    const overlaps = [...row.querySelectorAll(":scope > button")].some(button => {
+      const control = button.getBoundingClientRect()
+      return text.left < control.right && text.right > control.left &&
+        text.top < control.bottom && text.bottom > control.top
+    })
+    return overlaps ? [title.textContent] : []
+  }))
+  assert.deepEqual(crowded, [], "Edit controls cover a widget title")
+  await button(academic, "Done").click()
   for (const role of ["parent","instructor"]) await widths(await signIn(role),role)
   assert.deepEqual(errors,[])
   console.log("All six roles checked at 320, 375, 768, 1024, 1440px. Sidebar, drawer and large-font header passed.")
