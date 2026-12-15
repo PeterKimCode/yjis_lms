@@ -8,10 +8,11 @@ import {
   MapPin, Network, CalendarDays, ListOrdered, School, ShieldCheck,
   ScrollText, Megaphone, ClipboardList, CheckSquare, ListChecks,
 } from "lucide-react"
-import { adminPrimaryLinks, adminSetupLinks } from "@/modules/admin/components"
+import { adminPrimaryMenu, adminPrimaryLinks, adminSetupLinks } from "@/modules/admin/components"
 import { WorkspaceSidebar } from "./workspace-sidebar"
 
 type MessageLink = { id: string; href: string; label: string; preview: string; unreadCount: number }
+type MenuLinks = readonly (readonly [string, string])[]
 const icons = {
   Overview: Home, Classes: GraduationCap,
   Attendance: CheckSquare, Users, Files: FileText, Boards: Layers,
@@ -21,17 +22,32 @@ const icons = {
   "Login notices": Megaphone, "Grades & Documents": ClipboardList,
 }
 
-export function AdminSidebar({ role, userName, schoolOnly, messages = [], canManageAdmissions = false, pendingRequests = 0 }: {
-  role: string; userName: string; schoolOnly: boolean; messages?: MessageLink[]
-  canManageAdmissions?: boolean; pendingRequests?: number
+export function AdminSidebar({ role, userName, superAdmin, schoolOnly, messages = [], pendingRequests = 0 }: {
+  role: string; userName: string; superAdmin: boolean; schoolOnly: boolean; messages?: MessageLink[]
+  pendingRequests?: number
 }) {
   const pathname = usePathname()
   const menuText = useMenuText()
-  const primary = adminPrimaryLinks.filter(([, label]) =>
-    !schoolOnly || ["Overview", "Classes", "Attendance", "Users", "Files"].includes(label)
-  )
+  const { overview, classes, attendance, users, boards, files, audit } = adminPrimaryMenu
+  const reviews: MenuLinks = [
+    ["/admin/grades-documents", "Grades & Documents"],
+    ["/admin/enrollment-requests", `Enrollment requests${pendingRequests ? ` (${pendingRequests})` : ""}`],
+  ]
+  const notices = ["/admin/login-notices", "Login notices"] as const
+  const primary = superAdmin ? [overview] : schoolOnly
+    ? [overview, classes, attendance, users, files, ...reviews, notices]
+    : adminPrimaryLinks
+  const sections: { title: string; links: MenuLinks }[] = []
+  if (superAdmin) {
+    sections.push(
+      { title: "School operations", links: [classes, attendance, users, ...reviews] },
+      { title: "Communication & resources", links: [boards, notices, files] },
+    )
+  }
+  if (!schoolOnly) sections.push({ title: "Academic setup", links: adminSetupLinks })
+  if (superAdmin) sections.push({ title: "System", links: [audit] })
 
-  function group(links: readonly (readonly [string, string])[], compact: boolean, close: () => void) {
+  function group(links: MenuLinks, compact: boolean, close: () => void) {
     return links.map(([href, label]) => {
       const active = pathname === href || (href !== "/admin" && pathname.startsWith(`${href}/`)) ||
         (label === "Classes" && /^\/admin\/(courses|class-sections)(\/|$)/.test(pathname)) ||
@@ -51,17 +67,13 @@ export function AdminSidebar({ role, userName, schoolOnly, messages = [], canMan
     <WorkspaceSidebar home="/admin" role={menuText(role)} userName={userName} messages={messages}>
       {(compact, close) => <>
         {group(primary, compact, close)}
-        {canManageAdmissions && group([
-          ["/admin/grades-documents", "Grades & Documents"],
-          ["/admin/enrollment-requests", `Enrollment requests${pendingRequests ? ` (${pendingRequests})` : ""}`],
-          ["/admin/login-notices", "Login notices"],
-        ], compact, close)}
-        {!schoolOnly && (
-          <div role="group" aria-label="Academic setup" className="mt-3 grid grid-cols-1 gap-1 border-t border-sidebar-border pt-3">
-            {!compact && <span className="px-3 py-1 text-sm font-semibold text-muted-foreground">{menuText("Academic setup")}</span>}
-            {group(adminSetupLinks, compact, close)}
+        {sections.map(({ title, links }) => (
+          <div key={title} role="group" aria-label={menuText(title)}
+            className="mt-2 grid min-w-0 grid-cols-1 gap-1 border-t border-sidebar-border pt-2">
+            {!compact && <span className="px-3 py-1 text-sm font-semibold text-muted-foreground [overflow-wrap:anywhere]">{menuText(title)}</span>}
+            {group(links, compact, close)}
           </div>
-        )}
+        ))}
       </>}
     </WorkspaceSidebar>
   )

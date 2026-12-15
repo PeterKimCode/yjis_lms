@@ -30,9 +30,10 @@ export async function ClassRemoval({ id, name, admin, entity = "classSection" }:
   )
 }
 
-export async function ClassNotices({ query, superAdmin, classIds, subjectIds }: {
+export async function ClassNotices({ query, superAdmin, organizationId, classIds, subjectIds }: {
   query: Record<string, string | string[] | undefined>
   superAdmin: boolean
+  organizationId?: string
   classIds: string[]
   subjectIds: string[]
 }) {
@@ -43,8 +44,9 @@ export async function ClassNotices({ query, superAdmin, classIds, subjectIds }: 
   }
   const label = (params.deleteRequested || params.requestError || params.reviewError || value("entity")) === "course"
     ? "Subject" : "Class"
+  const returnPath = organizationId ? `${list}?organizationId=${encodeURIComponent(organizationId)}` : list
   const pending = superAdmin ? await getPrismaClient().resourceDeletionRequest.findMany({
-    where: { status: "PENDING", OR: [
+    where: { status: "PENDING", organizationId: organizationId || undefined, OR: [
       { entityType: "course", entityId: { in: subjectIds } },
       { entityType: "classSection", entityId: { in: classIds } },
     ] },
@@ -58,9 +60,11 @@ export async function ClassNotices({ query, superAdmin, classIds, subjectIds }: 
     <DeleteStatusBanner deleted={value("deleted")} deleteError={value("deleteError")} />
     <ResourceDeletionStatusBanners entityLabel={label} params={params} />
     {value("saveError") && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-900">{value("saveError")?.slice(0, 300)}</p>}
-    {(["classSection", "course"] as const).map(entity => (
-      <PendingResourceDeletionRequests key={entity} requests={pending.filter(p => p.entityType === entity)}
-        returnPath={list} title={entity === "course" ? "Subject deletion requests" : "Class deletion requests"} />
-    ))}
+    {pending.length > 0 && <div id="deletions" tabIndex={-1} className="scroll-mt-32 space-y-3">
+      {(["classSection", "course"] as const).map(entity => (
+        <PendingResourceDeletionRequests key={entity} requests={pending.filter(p => p.entityType === entity)}
+          returnPath={returnPath} title={entity === "course" ? "Subject deletion requests" : "Class deletion requests"} />
+      ))}
+    </div>}
   </>
 }

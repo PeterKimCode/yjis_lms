@@ -1177,13 +1177,22 @@ const reviewUserDeletionRequestSchema = z.object({
   returnPath: requiredString,
 })
 
+function redirectAfterReview(path: string, result: { reviewed: "approved" | "rejected"; entity?: string } | { reviewError: string }): never {
+  const [href, hash] = path.split("#", 2)
+  const [base, query] = href.split("?", 2)
+  const params = new URLSearchParams(query)
+  for (const key of ["reviewed", "reviewError", "entity"]) params.delete(key)
+  for (const [key, value] of Object.entries(result)) params.set(key, value)
+  redirect(`${base}?${params}${hash ? "#" + hash : ""}`)
+}
+
 export async function reviewUserDeletionRequest(formData: FormData) {
   const data = reviewUserDeletionRequestSchema.parse(readForm(formData))
   const returnPath = safeReturnPath(data.returnPath)
   const admin = await requireAdmin()
 
   if (!hasSuperAdminRole(admin.roleAssignments)) {
-    redirect(`${returnPath}?reviewError=user`)
+    redirectAfterReview(returnPath, { reviewError: "user" })
   }
 
   const prisma = getPrismaClient()
@@ -1202,7 +1211,7 @@ export async function reviewUserDeletionRequest(formData: FormData) {
   })
 
   if (!request || request.status !== UserDeletionRequestStatus.PENDING) {
-    redirect(`${returnPath}?reviewError=user`)
+    redirectAfterReview(returnPath, { reviewError: "user" })
   }
 
   if (data.decision === "reject") {
@@ -1223,15 +1232,15 @@ export async function reviewUserDeletionRequest(formData: FormData) {
       summary: `Rejected deletion request for user ${request.targetUserLoginId ?? request.targetUserName}.`,
     })
     await revalidateAdmin("/admin/users")
-    redirect(`${returnPath}?reviewed=rejected`)
+    redirectAfterReview(returnPath, { reviewed: "rejected" })
   }
 
   if (!request.targetUser) {
-    redirect(`${returnPath}?reviewError=user`)
+    redirectAfterReview(returnPath, { reviewError: "user" })
   }
 
   if (request.targetUser.id === admin.id) {
-    redirect(`${returnPath}?reviewError=user`)
+    redirectAfterReview(returnPath, { reviewError: "user" })
   }
 
   await prisma.$transaction(async (tx) => {
@@ -1256,7 +1265,7 @@ export async function reviewUserDeletionRequest(formData: FormData) {
   })
 
   await revalidateAdmin("/admin/users")
-  redirect(`${returnPath}?reviewed=approved`)
+  redirectAfterReview(returnPath, { reviewed: "approved" })
 }
 
 const resourceDeletionEntitySchema = z.enum(["course", "classSection"])
@@ -1408,7 +1417,7 @@ export async function reviewResourceDeletionRequest(formData: FormData) {
   const admin = await requireAdmin()
 
   if (!hasSuperAdminRole(admin.roleAssignments)) {
-    redirect(`${returnPath}?reviewError=resource`)
+    redirectAfterReview(returnPath, { reviewError: "resource" })
   }
 
   const prisma = getPrismaClient()
@@ -1417,12 +1426,12 @@ export async function reviewResourceDeletionRequest(formData: FormData) {
   })
 
   if (!request || request.status !== UserDeletionRequestStatus.PENDING) {
-    redirect(`${returnPath}?reviewError=resource`)
+    redirectAfterReview(returnPath, { reviewError: "resource" })
   }
 
   const entity = resourceDeletionEntitySchema.safeParse(request.entityType)
   if (!entity.success) {
-    redirect(`${returnPath}?reviewError=resource`)
+    redirectAfterReview(returnPath, { reviewError: "resource" })
   }
 
   if (data.decision === "reject") {
@@ -1444,7 +1453,7 @@ export async function reviewResourceDeletionRequest(formData: FormData) {
       summary: `Rejected deletion request for ${request.entityType} ${request.entityName}.`,
     })
     await revalidateAdmin(classDirectory)
-    redirect(`${returnPath}?reviewed=rejected&entity=${entity.data}`)
+    redirectAfterReview(returnPath, { reviewed: "rejected", entity: entity.data })
   }
 
   try {
@@ -1470,7 +1479,7 @@ export async function reviewResourceDeletionRequest(formData: FormData) {
       entityType: request.entityType,
       error: error instanceof Error ? error.message : String(error),
     })
-    redirect(`${returnPath}?reviewError=${request.entityType}`)
+    redirectAfterReview(returnPath, { reviewError: request.entityType })
   }
 
   await writeAuditLog({
@@ -1484,7 +1493,7 @@ export async function reviewResourceDeletionRequest(formData: FormData) {
   })
 
   await revalidateAdmin(classDirectory)
-  redirect(`${returnPath}?reviewed=approved&entity=${entity.data}`)
+  redirectAfterReview(returnPath, { reviewed: "approved", entity: entity.data })
 }
 
 export async function saveClassSection(formData: FormData) {

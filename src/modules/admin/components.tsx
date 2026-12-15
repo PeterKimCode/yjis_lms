@@ -16,15 +16,17 @@ import { StatusBadge } from "@/modules/dashboards/components"
 import { canShowMobileCards, MobileTableCards } from "@/components/mobile-table-cards"
 import { ResponsiveTable } from "@/components/responsive-table"
 
-export const adminPrimaryLinks = [
-  ["/admin", "Overview"],
-  ["/admin/classes", "Classes"],
-  ["/admin/attendance/today", "Attendance"],
-  ["/admin/users", "Users"],
-  ["/admin/boards", "Boards"],
-  ["/admin/files", "Files"],
-  ["/admin/audit-logs", "Audit Logs"],
-] as const
+export const adminPrimaryMenu = {
+  overview: ["/admin", "Overview"],
+  classes: ["/admin/classes", "Classes"],
+  attendance: ["/admin/attendance/today", "Attendance"],
+  users: ["/admin/users", "Users"],
+  boards: ["/admin/boards", "Boards"],
+  files: ["/admin/files", "Files"],
+  audit: ["/admin/audit-logs", "Audit Logs"],
+} as const
+
+export const adminPrimaryLinks = Object.values(adminPrimaryMenu)
 
 export const adminSetupLinks = [
   ["/admin/organizations", "Organizations"],

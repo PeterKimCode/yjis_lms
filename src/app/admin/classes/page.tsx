@@ -33,7 +33,7 @@ export default async function ClassesPage({ searchParams }: {
         organization: { select: { name: true, isActive: true } },
         campus: { select: { name: true, isActive: true } },
         course: { select: { id: true, title: true, code: true, credits: true, department: { select: { name: true } } } },
-        deliveryMode: true, endsAt: true,
+        deliveryMode: true, endsAt: true, termId: true,
         instructors: { ...quickClassSelect.instructors, where: {} },
       },
     }),
@@ -59,7 +59,7 @@ export default async function ClassesPage({ searchParams }: {
     const status = ended ? "Ended" : inactive ? "Inactive" : !row.instructors.length ? "Unassigned" :
       !item.instructor ? "Check instructor" : ""
     return {
-      ...item, status,
+      ...item, status, missingTerm: !row.termId,
       instructor: row.instructors.map(a => a.instructor.name).join(", "),
       quickEnroll: !status && canReview(admin.roleAssignments, row),
       subject: row.course.title, code: row.course.code, sectionCode: row.sectionCode,
@@ -67,6 +67,9 @@ export default async function ClassesPage({ searchParams }: {
     }
   })
   const superAdmin = isSuperAdmin(admin)
+  const createdSchool = superAdmin && query.created ? rows.find(c => c.id === query.created)?.organizationId : undefined
+  const selectedId = focus ?? createdSchool ?? (typeof query.organizationId === "string" ? query.organizationId : undefined)
+  const withinSchool = (item: { organizationId: string }) => !selectedId || item.organizationId === selectedId
   return (
     <QuickClassList
       superAdmin={superAdmin}
@@ -80,7 +83,8 @@ export default async function ClassesPage({ searchParams }: {
         credits: s.credits?.toString(), mode: s.defaultDeliveryMode, count: counts.get(s.id) ?? 0,
       }))}
     >
-      <ClassNotices query={query} superAdmin={superAdmin} classIds={rows.map(c => c.id)} subjectIds={subjects.map(s => s.id)} />
+      <ClassNotices query={query} superAdmin={superAdmin} organizationId={selectedId}
+        classIds={rows.filter(withinSchool).map(c => c.id)} subjectIds={subjects.filter(withinSchool).map(s => s.id)} />
     </QuickClassList>
   )
 }

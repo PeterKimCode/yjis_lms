@@ -16,7 +16,9 @@ export async function chooseSchool(form:FormData) {
   const path = form.get("from")
   const lists = ["/admin/users", "/admin/classes", "/admin/attendance", "/admin/attendance/today",
     "/admin/attendance/qr", "/admin/academic-calendar", "/admin/boards", "/admin/files",
-    "/admin/grades-documents", "/admin/enrollment-requests", "/admin/login-notices", "/admin/campuses",
+    "/admin/grades-documents", "/admin/enrollment-requests",
+    "/admin/grades-documents?tab=requests&status=PENDING", "/admin/enrollment-requests?status=PENDING",
+    "/admin/login-notices", "/admin/campuses",
     "/admin/departments", "/admin/grade-levels", "/admin/homerooms", "/admin/organizations"]
   redirect(typeof path === "string" && lists.includes(path) ? path : "/admin")
 }

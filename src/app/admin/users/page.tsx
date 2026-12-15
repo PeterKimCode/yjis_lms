@@ -77,12 +77,13 @@ export default async function UsersPage({
         },
       },
       roleAssignments: {
-        select: { id: true, role: true, organizationId: true, campusId: true, campus: true },
+        select: { id: true, role: true, organizationId: true, campusId: true, campus: true, startsAt: true, endsAt: true },
         orderBy: { createdAt: "asc" },
       },
     },
     orderBy: { name: "asc" },
   })
+  const now = new Date()
   const filteredUsers = users
     .filter((user) =>
       matchesSearch(q, [
@@ -99,11 +100,19 @@ export default async function UsersPage({
     .filter((user) => !organizationId || user.organizationId === organizationId)
     .filter(
       (user) =>
-        !role ||
-        user.roleAssignments.some((assignment) => assignment.role === role)
+        (!role && status !== "current") ||
+        user.roleAssignments.some(assignment =>
+          (role === "TEACHING"
+            ? assignment.role === "INSTRUCTOR" || assignment.role === "HOMEROOM_TEACHER"
+            : !role || assignment.role === role) &&
+          (status !== "current" || (
+            assignment.organizationId === user.organizationId &&
+            (!assignment.startsAt || assignment.startsAt <= now) &&
+            (!assignment.endsAt || assignment.endsAt > now)
+          )))
     )
     .filter((user) => {
-      if (status === "active") return user.isActive
+      if (status === "active" || status === "current") return user.isActive
       if (status === "inactive") return !user.isActive
       return true
     })
@@ -111,6 +120,7 @@ export default async function UsersPage({
   const pendingDeletionRequests = await getPrismaClient().userDeletionRequest.findMany({
     where: {
       status: UserDeletionRequestStatus.PENDING,
+      ...(organizationId ? { organizationId } : {}),
       ...(canManageAdminRoles ? {} : { requestedById: admin.user.id }),
       ...(users.length
         ? { targetUserId: { in: users.map((user) => user.id) } }
@@ -161,7 +171,7 @@ export default async function UsersPage({
       <DeleteStatusBanner deleted={params.deleted} deleteError={params.deleteError} />
       <UserDeletionStatusBanners params={params} />
       {canManageAdminRoles ? (
-        <PendingUserDeletionRequests requests={pendingDeletionRequests} />
+        <PendingUserDeletionRequests requests={pendingDeletionRequests} returnPath={query.size ? `/admin/users?${query}` : "/admin/users"} />
       ) : null}
       <section id="user-results" aria-labelledby="results-heading" tabIndex={-1} className="scroll-mt-20">
         {typeof params.focusUser === "string" ? <UserResultFocus userId={params.focusUser} /> : null}
@@ -284,8 +294,9 @@ function UserDeletionStatusBanners({
 }
 
 function PendingUserDeletionRequests({
-  requests,
+  requests, returnPath,
 }: {
+  returnPath: string
   requests: Array<{
     id: string
     organization: { name: string }
@@ -299,7 +310,7 @@ function PendingUserDeletionRequests({
   if (!requests.length) return null
 
   return (
-    <section className="rounded-xl border border-amber-200 bg-amber-50/70 p-4">
+    <section id="deletions" className="scroll-mt-36 rounded-xl border border-amber-200 bg-amber-50/70 p-4">
       <div className="mb-3">
         <h2 className="font-semibold text-amber-950 lms-help-heading">Pending user deletion requests<HelpTooltip>Review requests from school admins before any user is deleted.</HelpTooltip></h2>
       </div>
@@ -325,7 +336,7 @@ function PendingUserDeletionRequests({
             <div className="flex flex-wrap gap-2">
               <ConfirmRemoval
                 action={reviewUserDeletionRequest}
-                fields={{ requestId: request.id, decision: "approve", returnPath: "/admin/users" }}
+                fields={{ requestId: request.id, decision: "approve", returnPath }}
                 label="Approve deletion"
                 title="Approve user deletion?"
                 message={`${request.targetUser?.name ?? request.targetUserName} · ${request.targetUser?.email ?? request.targetUserLoginId ?? request.organization.name}`}
@@ -335,7 +346,7 @@ function PendingUserDeletionRequests({
               <form action={reviewUserDeletionRequest}>
                 <input name="requestId" type="hidden" value={request.id} />
                 <input name="decision" type="hidden" value="reject" />
-                <input name="returnPath" type="hidden" value="/admin/users" />
+                <input name="returnPath" type="hidden" value={returnPath} />
                 <Button size="sm" type="submit" variant="outline">
                   Reject
                 </Button>
@@ -423,6 +434,7 @@ function UserFilters({
         <label className={label}>Role
           <select className={field} name="role" defaultValue={role}>
             <option value="">All roles</option>
+            <option value="TEACHING">Instructors & homeroom teachers</option>
             {Object.values(UserRole).filter(item => item === role || (item !== UserRole.ORG_ADMIN && item !== UserRole.HOMEROOM_TEACHER))
               .map(item => <option key={item} value={item}>{roleName(item)}</option>)}
           </select>
@@ -434,6 +446,7 @@ function UserFilters({
           <select className={field} defaultValue={status} name="status">
             <option value="">All statuses</option>
             <option value="active">Active</option>
+            <option value="current">Active with current role</option>
             <option value="inactive">Inactive</option>
           </select>
         </label>
