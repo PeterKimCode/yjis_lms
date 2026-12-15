@@ -1,5 +1,6 @@
 import { HelpTooltip } from "@/components/help-tooltip"
 import { UserRole, VideoProvider } from "@prisma/client"
+import { cookies } from "next/headers"
 import { notFound } from "next/navigation"
 import Link from "next/link"
 
@@ -44,7 +45,7 @@ export default async function StudentLessonPage({
         where: { isPublished: true },
         orderBy: [{ week: { sort: "asc", nulls: "last" } }, { sequence: "asc" }, { id: "asc" }],
         select: {
-          id: true, title: true, week: true,
+          id: true, title: true, week: true, contentType: true, availableFrom: true, availableUntil: true,
           videoProgress: {
             where: { studentId: user.id },
             select: { completed: true, progressRate: true },
@@ -64,6 +65,18 @@ export default async function StudentLessonPage({
     },
   })
   if (!overview) notFound()
+  const now = new Date()
+  const index = overview.lessons.findIndex(item => item.id === lesson.id)
+  const next = index < 0 ? undefined : overview.lessons.slice(index + 1).find(item =>
+    (!item.availableFrom || item.availableFrom <= now) && (!item.availableUntil || item.availableUntil >= now))
+  const preference = "lms-autoplay-" + user.id
+  const sequence = {
+    preference, auto: (await cookies()).get(preference)?.value === "1",
+    next: next ? {
+      id: next.id, title: next.title, video: next.contentType === "VIDEO",
+      href: `/student/classes/${classSectionId}/lessons/${next.id}`,
+    } : null,
+  }
   const groups = lesson.classSection.lessonGroupTitles as Record<string, string> | null
   const finished = overview.lessons.filter((item) => item.videoProgress[0]?.completed).length
   const progress = lesson.videoProgress[0]
@@ -134,6 +147,8 @@ export default async function StudentLessonPage({
             ) : youtubeVideoId ? (
               <YouTubePlayer
                 classSectionId={classSectionId}
+                key={lesson.id}
+                sequence={sequence}
                 initialCompleted={progress?.completed ?? false}
                 initialDurationSeconds={
                   progress?.durationSeconds ?? lesson.durationSeconds ?? 0
@@ -151,6 +166,8 @@ export default async function StudentLessonPage({
               <VideoProgressPlayer
                 classSectionId={classSectionId}
                 durationSeconds={lesson.durationSeconds}
+                key={lesson.id}
+                sequence={sequence}
                 initialCompleted={progress?.completed ?? false}
                 initialLastPositionSeconds={progress?.lastPositionSeconds ?? 0}
                 initialProgressRate={Number(progress?.progressRate ?? 0)}

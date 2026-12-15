@@ -6,6 +6,7 @@ import { Eye, EyeOff } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
+import { useWorkspaceLanguage } from "@/components/workspace-preferences"
 
 export function PasswordInput({
   id,
@@ -17,7 +18,8 @@ export function PasswordInput({
   const inputId = id ?? generatedId
   const inputRef = useRef<HTMLInputElement>(null)
   const [visible, setVisible] = useState(false)
-  const toggleLabel = visible ? "Hide password" : "Show password"
+  const ko = useWorkspaceLanguage() === "ko"
+  const toggleLabel = visible ? (ko ? "비밀번호 숨기기" : "Hide password") : (ko ? "비밀번호 보기" : "Show password")
   const Icon = visible ? EyeOff : Eye
 
   useEffect(() => {

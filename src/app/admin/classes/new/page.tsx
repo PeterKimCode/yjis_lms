@@ -1,4 +1,5 @@
 import Link from "next/link"
+import { schoolFilter } from "@/lib/school-workspace"
 import { redirect } from "next/navigation"
 import { List } from "lucide-react"
 
@@ -19,12 +20,13 @@ export default async function NewClassPage({ searchParams }: {
   if (!isSuperAdmin(admin)) redirect("/admin/classes")
   const params = await searchParams
   const db = getPrismaClient()
+  const focus = await schoolFilter()
   const schools = await db.organization.findMany({
-    where: { isActive: true },
+    where: { isActive: true, id:focus },
     select: { id: true, name: true, slug: true },
     orderBy: [{ name: "asc" }, { id: "asc" }],
   })
-  const school = schools.find(item => item.id === (params.organizationId || admin.organizationId)) ??
+  const school = schools.find(item => item.id === (focus || params.organizationId || admin.organizationId)) ??
     (!params.organizationId ? schools[0] : null)
   const [setup, source] = await Promise.all([
     school && getClassSetup(db, school.id),

@@ -1,6 +1,8 @@
 "use client"
 
 import { useEffect, useId, useRef, useState } from "react"
+import { useWorkspaceLanguage,savePreference } from "./workspace-preferences"
+import { useRouter } from "next/navigation"
 import { Languages } from "lucide-react"
 import { cn } from "@/lib/utils"
 
@@ -32,6 +34,8 @@ function loadTranslator() {
 export function GoogleTranslateControl({ className }: { className?: string }) {
   const id = `translate_${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`
   const host = useRef<HTMLDivElement>(null)
+  const router = useRouter()
+  const nativeLanguage=useWorkspaceLanguage()
   const requested = useRef("en")
   const [language, setLanguage] = useState("en")
   const [enabled, setEnabled] = useState(false)
@@ -39,7 +43,7 @@ export function GoogleTranslateControl({ className }: { className?: string }) {
 
   useEffect(() => {
     const value = document.cookie.split("; ").find((cookie) => cookie.startsWith("googtrans="))?.split("/").pop()
-    if (value && options.some(([code]) => code === value)) {
+    if (value && value !== "ko" && options.some(([code]) => code === value)) {
       requested.current = value
       queueMicrotask(() => { setLanguage(value); if (value !== "en") setEnabled(true) })
     }
@@ -78,6 +82,13 @@ export function GoogleTranslateControl({ className }: { className?: string }) {
   }, [enabled, id])
 
   function change(value: string) {
+    if (["ko","en"].includes(value) || nativeLanguage === "ko") {
+      savePreference("lms-language",value === "ko" ? "ko" : "en")
+      document.cookie = ["ko","en"].includes(value) ? "googtrans=; path=/; Max-Age=0" : "googtrans=/en/"+value+"; path=/; SameSite=Lax"
+      if (enabled || !["ko","en"].includes(value)) window.location.reload()
+      else router.refresh()
+      return
+    }
     requested.current = value
     setLanguage(value)
     setError("")
@@ -94,7 +105,7 @@ export function GoogleTranslateControl({ className }: { className?: string }) {
 
   return <div className={cn("flex flex-wrap items-center gap-2 rounded-md border border-slate-200 bg-slate-50 p-2 text-zinc-800", className)}>
     <Languages className="size-4 shrink-0" aria-hidden="true" />
-    <select aria-label="Language" className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-sm text-zinc-900" value={language} onChange={(event) => change(event.target.value)}>
+    <select aria-label="Language" className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-sm text-zinc-900" value={nativeLanguage==="ko"?"ko":language} onChange={(event) => change(event.target.value)}>
       {options.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
     </select>
     <div id={id} ref={host} hidden aria-hidden="true" />

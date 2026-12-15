@@ -8,6 +8,8 @@ import { AssessmentAttachments } from "@/modules/files/assessment-attachments"
 import { validateAssignmentAttachment } from "@/modules/files/upload-validation"
 import { dateTimeLocalInTimeZone, formatDateTimeInTimeZone } from "@/lib/timezone"
 import { useActionForm } from "@/components/use-action-form"
+import { useWorkspaceLanguage } from "@/components/workspace-preferences"
+import { FeedbackTemplates } from "./feedback-templates"
 
 import { useActionState, useEffect, useRef, useState } from "react"
 import { useSearchParams } from "next/navigation"
@@ -77,6 +79,8 @@ export function AssignmentPanel({
   userId: string
 }) {
   const query = useSearchParams()
+  const ko = useWorkspaceLanguage() === "ko"
+  const startGrading = query.get("gradeNext") === "1"
   const [closedTaskDialogs, setClosedTaskDialogs] = useState<string[]>([])
   // Only keep text and the fact that a file was selected while this class is open.
   const [drafts, setDrafts] = useState<Record<string, ResponseDraft>>({})
@@ -93,7 +97,7 @@ export function AssignmentPanel({
   return (
     <div className="space-y-4">
       {mode === "instructor" ? (
-        <>
+        <div className="flex flex-wrap gap-2">
           <FormDialog
             title="Create assignment"
             trigger="Create assignment"
@@ -103,13 +107,23 @@ export function AssignmentPanel({
               defaultAcceptsLate={policy.allowLateSubmissionDefault}
             />
           </FormDialog>
-        </>
+          <FormDialog
+            key={classSectionId + String(startGrading)}
+            title={ko ? "과제 연속 채점" : "Grade submissions"}
+            trigger={ko ? "미채점 과제 채점" : "Grade next student"}
+            initialOpen={startGrading}
+            variant="outline"
+          >
+            <GradingQueue assignments={assignments} userId={userId} latePenalty={policy.latePenaltyPercent} />
+          </FormDialog>
+        </div>
       ) : null}
       {mode === "instructor" ? (
         <InstructorAssignmentList
           assignments={assignments}
           classSectionId={classSectionId}
           policy={policy}
+          userId={userId}
         />
       ) : (
         <div className="min-w-0 divide-y">
@@ -224,10 +238,12 @@ function InstructorAssignmentList({
   assignments,
   classSectionId,
   policy,
+  userId,
 }: {
   assignments: AssignmentPanelValue[]
   classSectionId: string
   policy: AssignmentPolicyValue
+  userId: string
 }) {
   if (!assignments.length) {
     return <EmptyState>No assignments yet.</EmptyState>
@@ -254,7 +270,7 @@ function InstructorAssignmentList({
                 <AssignmentForm assignment={assignment} classSectionId={classSectionId} defaultAcceptsLate={policy.allowLateSubmissionDefault} />
               </FormDialog>
               <FormDialog title={`Review submissions: ${assignment.title}`} trigger="Review / Grade" variant="outline">
-                <SubmissionReview assignment={assignment} latePenalty={policy.latePenaltyPercent} />
+                <SubmissionReview assignment={assignment} latePenalty={policy.latePenaltyPercent} userId={userId} />
               </FormDialog>
               {assignment.attachments.length ? (
                 <FormDialog title={`Attachments: ${assignment.title}`} trigger={`Attachments · ${assignment.attachments.length}`} variant="outline">
@@ -536,7 +552,47 @@ function SubmissionForm({
   )
 }
 
-function SubmissionReview({ assignment, latePenalty }: { assignment: AssignmentPanelValue; latePenalty: number }) {
+function GradingQueue({ assignments, latePenalty, userId }: {
+  assignments: AssignmentPanelValue[]
+  latePenalty: number
+  userId: string
+}) {
+  const ko = useWorkspaceLanguage() === "ko"
+  const heading = useRef<HTMLHeadingElement>(null)
+  // Freeze the order until the dialog closes. Revalidation during a save must
+  // never attach the previous student's unsaved score to the next submission.
+  const [queue] = useState(() => assignments.flatMap(assignment =>
+    assignment.submissions
+      .filter(submission => submission.submittedAt && submission.score === null)
+      .map(submission => ({ ...assignment, submissions: [submission] }))
+  ).sort((a, b) => (a.submissions[0].submittedAt ?? "").localeCompare(b.submissions[0].submittedAt ?? "")))
+  const [index, setIndex] = useState(0)
+  const current = queue[index]
+  useEffect(() => {
+    if (!index) return
+    heading.current?.focus()
+    heading.current?.scrollIntoView({ block: "start" })
+  }, [index])
+  return <div className="min-w-0 space-y-2">
+    <h3 ref={heading} tabIndex={-1} className="scroll-mt-4 text-lg font-semibold wrap-anywhere">
+      {current ? current.title : ko ? "채점할 제출물이 없습니다." : "No more submissions in this queue."}
+    </h3>
+    <p className="text-base" role="status">
+      {index > 0 && (ko ? "채점을 저장했습니다. " : "Grade saved. ")}
+      {ko ? "남은 제출물 " + (queue.length - index) + "건" : (queue.length - index) + " remaining"}
+    </p>
+    {current && <SubmissionReview key={current.submissions[0].id} assignment={current}
+      userId={userId} latePenalty={latePenalty} onSaved={() => setIndex(value => value + 1)} last={index === queue.length - 1} />}
+  </div>
+}
+
+function SubmissionReview({ assignment, latePenalty, userId, onSaved, last }: {
+  assignment: AssignmentPanelValue
+  latePenalty: number
+  userId: string
+  onSaved?: () => void
+  last?: boolean
+}) {
   if (!assignment.submissions.length) {
     return <EmptyState>No submissions yet.</EmptyState>
   }
@@ -616,7 +672,8 @@ function SubmissionReview({ assignment, latePenalty }: { assignment: AssignmentP
                 <div className="mb-3 text-lg font-semibold">
                   Grade submission
                 </div>
-                <GradeForm key={submission.submittedAt} assignment={assignment} submission={submission} latePenalty={latePenalty} />
+                <GradeForm key={submission.submittedAt} assignment={assignment} submission={submission} latePenalty={latePenalty}
+                  userId={userId} onSaved={onSaved} last={last} />
               </div>
             </div>
           </article>
@@ -696,22 +753,50 @@ function GradeForm({
   assignment,
   submission,
   latePenalty,
+  userId,
+  onSaved,
+  last,
 }: {
   assignment: AssignmentPanelValue
   submission: AssignmentSubmissionValue
   latePenalty: number
+  userId: string
+  onSaved?: () => void
+  last?: boolean
 }) {
+  const ko = useWorkspaceLanguage() === "ko"
+  const feedback = useRef<HTMLTextAreaElement>(null)
+  const form = useRef<HTMLFormElement>(null)
+  const [dirty, setDirty] = useState(false)
   const { state, pending, onSubmit, clearFeedback } = useActionForm(
     gradeSubmission,
     initialAssignmentActionState,
-    { failureMessage: "The grade could not be confirmed. Your score and feedback are still here. Check the recorded grade before trying again." }
+    {
+      failureMessage: "The grade could not be confirmed. Your score and feedback are still here. Check the recorded grade before trying again.",
+      onSuccess: () => { setDirty(false); onSaved?.() },
+    }
   )
+  useEffect(() => {
+    if (!dirty && !pending) return
+    const target = form.current
+    function guard(event: Event) {
+      if (pending || !window.confirm(ko ? "저장하지 않은 채점을 버릴까요?" : "Discard unsaved grading changes?")) event.preventDefault()
+    }
+    function unload(event: BeforeUnloadEvent) { event.preventDefault(); event.returnValue = true }
+    target?.addEventListener("lms-confirm-leave", guard)
+    window.addEventListener("beforeunload", unload)
+    return () => {
+      target?.removeEventListener("lms-confirm-leave", guard)
+      window.removeEventListener("beforeunload", unload)
+    }
+  }, [dirty, pending, submission.gradedAt, ko])
 
   const late = assignment.dueAt && submission.submittedAt && new Date(submission.submittedAt) > new Date(assignment.dueAt)
   return (
-    <form key={submission.gradedAt} method="post" onSubmit={onSubmit} onChange={clearFeedback} className="min-w-0 space-y-2">
+    <form ref={form} key={submission.gradedAt} method="post" onSubmit={onSubmit} onChange={() => { setDirty(true); clearFeedback() }} className="min-w-0 space-y-2">
       <input name="submissionId" type="hidden" value={submission.id} />
       <input name="submittedAt" type="hidden" value={submission.submittedAt ?? ""} />
+      <input name="gradedAt" type="hidden" value={submission.gradedAt ?? ""} />
       <label className="grid gap-2 text-base font-medium">
         Score{assignment.pointsPossible ? ` out of ${assignment.pointsPossible}` : ""}
         <Input
@@ -731,6 +816,7 @@ function GradeForm({
       <label className="grid gap-2 text-base font-medium">
         Feedback
         <Textarea
+          ref={feedback}
           aria-label="Feedback"
           className="min-h-28 scroll-my-24 text-base font-normal md:text-base"
           readOnly={pending}
@@ -740,14 +826,27 @@ function GradeForm({
           defaultValue={submission.feedback ?? ""}
         />
       </label>
+      <FeedbackTemplates userId={userId} disabled={pending} onInsert={item => {
+        const target = feedback.current
+        if (!target) return
+        target.value = target.value ? target.value + "\n" + item : item
+        setDirty(true)
+        clearFeedback()
+        requestAnimationFrame(() => target.focus())
+      }} />
       {late && latePenalty > 0 ? <label className="flex items-center gap-2 text-sm">
         <Switch name="applyLatePenalty" disabled={pending} defaultChecked={!submission.gradedAt} />
         Apply {latePenalty}% late penalty to the entered score
       </label> : null}
-      <p className="text-sm text-muted-foreground">This saves the assignment score. Review and publish final grades in Grades.</p>
+      <p className="text-sm text-muted-foreground">{ko
+        ? "저장하면 과제 채점 알림이 전송됩니다. 최종 성적은 성적 메뉴에서 별도로 공개하세요."
+        : "Saving sends a grading notification. Publish final grades separately in Grades."}</p>
       <ActionFeedback state={state} />
-      <Button size="lg" type="submit" className="w-full scroll-my-24" disabled={pending}>
-        {pending ? "Saving..." : "Save grade and feedback"}
+      <Button size="lg" type="submit" className="h-auto min-h-11 w-full scroll-my-24 whitespace-normal" disabled={pending}>
+        {pending ? (ko ? "저장 중…" : "Saving…")
+          : !onSaved ? (ko ? "점수와 피드백 저장" : "Save grade and feedback")
+          : last ? (ko ? "저장하고 채점 완료" : "Save and finish")
+          : (ko ? "저장 후 다음 학생" : "Save & next student")}
       </Button>
     </form>
   )

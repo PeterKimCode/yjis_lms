@@ -7,85 +7,67 @@ import { LogIn } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { PasswordInput } from "@/components/ui/password-input"
+import { useWorkspaceLanguage } from "@/components/workspace-preferences"
+import { RecoveryDialog } from "./recovery-dialog"
 
-const lockedMessage =
-  "This account is temporarily locked because there were too many failed login attempts. Please wait 15 minutes or contact an administrator."
-const loginErrorMessages: Record<string, string> = {
-  AccountInactive:
-    "This account is inactive. Please contact an administrator.",
-  AccountLocked: lockedMessage,
-  AccountNotConfigured:
-    "This account does not have a login password configured. Please contact an administrator.",
-  OrganizationUnavailable:
-    "This account's organization is unavailable. Please contact an administrator to move the account to an active organization.",
-}
+const loginErrorMessages = new Map([
+  ["AccountInactive", ["This account is inactive. Contact your school.", "비활성 계정입니다. 학교에 문의하세요."]],
+  ["AccountLocked", ["Too many failed attempts. Try again in 15 minutes or contact your school.", "로그인 시도 횟수를 초과했습니다. 15분 뒤에 다시 시도하거나 학교에 문의하세요."]],
+  ["OrganizationUnavailable", ["This school is unavailable. Contact your school.", "현재 이 학교를 이용할 수 없습니다. 학교에 문의하세요."]],
+  ["expired", ["Session expired. Please log in again.", "로그인 시간이 만료됐습니다. 다시 로그인하세요."]],
+  ["offline", ["Unable to connect. Check your connection and try again.", "인터넷 연결을 확인하고 다시 시도하세요."]],
+  ["invalid", ["Invalid login ID or password.", "로그인 아이디와 비밀번호를 확인하세요."]],
+])
 
 export function LoginForm({
   callbackUrl,
   hasError,
-  initialMessage,
+  expired,
 }: {
   callbackUrl: string
   hasError: boolean
-  initialMessage?: string
+  expired?: boolean
 }) {
-  const [error, setError] = useState(
-    initialMessage ?? (hasError ? "Invalid login ID or password." : "")
-  )
+  const ko = useWorkspaceLanguage() === "ko"
+  const [error, setError] = useState(expired ? "expired" : hasError ? "invalid" : "")
+  const [recovered, setRecovered] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (isSubmitting) return
     setError("")
+    setRecovered(false)
     setIsSubmitting(true)
 
     const formData = new FormData(event.currentTarget)
     try {
-    const result = await signIn("credentials", {
-      email: String(formData.get("email") ?? ""),
-      password: String(formData.get("password") ?? ""),
-      callbackUrl,
-      redirect: false,
-    })
-
-
-    if (result?.ok && result.url) {
-      window.location.assign(result.url)
-      return
-    }
-
-    if (result?.error && loginErrorMessages[result.error]) {
-      const message = loginErrorMessages[result.error]
-      setError(message)
-      window.dispatchEvent(
-        new CustomEvent("lms-toast", {
-          detail: { message, tone: "error" },
-        })
-      )
-      return
-    }
-
-    const message = "Invalid login ID or password."
-    setError(message)
-    window.dispatchEvent(
-      new CustomEvent("lms-toast", {
-        detail: { message, tone: "error" },
+      const result = await signIn("credentials", {
+        email: String(formData.get("email") ?? ""),
+        password: String(formData.get("password") ?? ""),
+        callbackUrl,
+        redirect: false,
       })
-    )
+      if (result?.ok && result.url) {
+        window.location.assign(result.url)
+        return
+      }
+      setError(result?.error && loginErrorMessages.has(result.error) ? result.error : "invalid")
     } catch {
-      setError("Unable to connect. Check your connection and try again.")
+      setError("offline")
     } finally {
       setIsSubmitting(false)
     }
   }
 
   return (
+    <>
     <form action="/login" method="post" onSubmit={handleSubmit} className="grid gap-5" aria-busy={isSubmitting}>
       <div className="space-y-2">
         <label className="block text-base font-semibold" htmlFor="email">
-          Login ID
+          {ko ? "로그인 아이디" : "Login ID"}
         </label>
         <Input
           id="email"
@@ -100,7 +82,7 @@ export function LoginForm({
       </div>
       <div className="space-y-2">
         <label className="block text-base font-semibold" htmlFor="password">
-          Password
+          {ko ? "비밀번호" : "Password"}
         </label>
         <PasswordInput
           id="password"
@@ -114,13 +96,23 @@ export function LoginForm({
       </div>
       {error ? (
         <p className="text-base text-destructive" role="alert">
-          {error}
+          {loginErrorMessages.get(error)?.[ko ? 1 : 0]}
         </p>
       ) : null}
+      {recovered && <p role="status" className="text-base text-emerald-900">
+        {ko ? "새 비밀번호가 저장됐습니다. 새 비밀번호로 로그인하세요." : "Password saved. Log in with your new password."}
+      </p>}
       <Button className="min-h-12 w-full" type="submit" disabled={isSubmitting}>
         <LogIn />
-        {isSubmitting ? "Logging in..." : "Log in"}
+        {isSubmitting ? (ko ? "로그인 중…" : "Logging in...") : (ko ? "로그인" : "Log in")}
       </Button>
     </form>
+    <RecoveryDialog loginId={email} disabled={isSubmitting} onSuccess={loginId => {
+      setEmail(loginId)
+      setPassword("")
+      setError("")
+      setRecovered(true)
+    }} />
+    </>
   )
 }

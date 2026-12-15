@@ -9,6 +9,7 @@ import {
   type MutableRefObject,
 } from "react"
 
+import { LessonContinuation, consumeAutoPlay, type LessonSequence } from "./lesson-continuation"
 import { useProgressSave } from "./use-progress-save"
 import { getYouTubeWatchUrl } from "@/modules/learning/video"
 import {
@@ -23,6 +24,7 @@ type YouTubePlayerInstance = {
   destroy: () => void
   getCurrentTime: () => number
   getDuration: () => number
+  playVideo: () => void
   seekTo: (seconds: number, allowSeekAhead: boolean) => void
 }
 
@@ -64,6 +66,7 @@ export function YouTubePlayer({
   initialDurationSeconds = 0,
   initialProgressRate = 0,
   initialCompleted = false,
+  sequence,
 }: {
   classSectionId: string
   lessonId: string
@@ -74,6 +77,7 @@ export function YouTubePlayer({
   initialDurationSeconds?: number
   initialProgressRate?: number
   initialCompleted?: boolean
+  sequence: LessonSequence
 }) {
   const elementId = `youtube-player-${useId().replace(/:/g, "")}`
   const playerRef = useRef<YouTubePlayerInstance | null>(null)
@@ -87,7 +91,8 @@ export function YouTubePlayer({
   const [lastPositionSeconds, setLastPositionSeconds] = useState(
     initialPositionSeconds
   )
-  const { save, saveStatus, progressRate, completed } = useProgressSave(initialProgressRate, initialCompleted)
+  const [ended, setEnded] = useState(false)
+  const { save, saveStatus, progressRate, completed, saved } = useProgressSave(initialProgressRate, initialCompleted)
 
   const persist = useCallback(
     () => {
@@ -138,10 +143,11 @@ export function YouTubePlayer({
             enablejsapi: 1,
             origin: window.location.origin,
             rel: 0,
-            modestbranding: 1,
+            playsinline: 1,
           },
           events: {
             onReady: (event) => {
+              if (consumeAutoPlay(sequence, lessonId)) event.target.playVideo()
               const duration = Math.floor(event.target.getDuration() || 0)
               if (duration > 0) {
                 durationRef.current = duration
@@ -158,12 +164,14 @@ export function YouTubePlayer({
               if (!window.YT) return
               playingRef.current = event.data === window.YT.PlayerState.PLAYING
               if (event.data === window.YT.PlayerState.PLAYING) {
+                setEnded(false)
                 lastSampleRef.current = event.target.getCurrentTime() < 1 ? 0 : event.target.getCurrentTime()
               }
               if (event.data === window.YT.PlayerState.PAUSED) {
                 void persist()
               }
               if (event.data === window.YT.PlayerState.ENDED) {
+                setEnded(true)
                 void persist()
               }
             },
@@ -185,7 +193,7 @@ export function YouTubePlayer({
       playerRef.current?.destroy()
       playerRef.current = null
     }
-  }, [elementId, initialPositionSeconds, persist, videoId])
+  }, [elementId, initialPositionSeconds, persist, videoId, sequence, lessonId])
 
   useEffect(() => {
     const intervalId = window.setInterval(() => {
@@ -216,13 +224,10 @@ export function YouTubePlayer({
           <div className="h-full w-full" id={elementId} />
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-        <span>Progress: {progressRate.toFixed(1)}%</span>
-        <span>Last position: {formatSeconds(lastPositionSeconds)}</span>
-        <span>Duration: {formatSeconds(durationSeconds)}</span>
-        <span>Completed: {completed ? "Yes" : "No"}</span>
+      <LessonContinuation sequence={sequence} ended={ended} saved={saved} completed={completed}
+        rate={progressRate} duration={durationSeconds} position={lastPositionSeconds}>
         {saveStatus}
-      </div>
+      </LessonContinuation>
     </div>
   )
 }
@@ -285,12 +290,4 @@ function loadYouTubeApi() {
   })
 
   return window.__lmsYouTubeApiPromise
-}
-
-function formatSeconds(value: number) {
-  const seconds = Math.max(0, Math.floor(value))
-  const minutes = Math.floor(seconds / 60)
-  const remainder = seconds % 60
-
-  return `${minutes}:${remainder.toString().padStart(2, "0")}`
 }

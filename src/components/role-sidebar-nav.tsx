@@ -1,4 +1,5 @@
 "use client"
+import { useMenuText } from "./workspace-preferences"
 
 import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
@@ -18,11 +19,12 @@ type RoleSidebarNavProps = {
 export function RoleSidebarNav({ classLinks, links, messageLinks, title, tone, userName }: RoleSidebarNavProps) {
   const pathname = usePathname()
   const query = useSearchParams()
+  const menuText = useMenuText()
   const home = `/${tone}`
   const personalLinks = links.filter(link => !["/messages", "/notifications"].includes(link.href))
 
   return (
-    <WorkspaceSidebar home={home} role={title.replace(/ workspace$/i, "")} userName={userName} messages={messageLinks}>
+    <WorkspaceSidebar home={home} role={menuText(title.replace(/ workspace$/i, ""))} userName={userName} messages={messageLinks}>
       {(compact, close) => <>
         {personalLinks.map(({ href, label }) => {
           const active = href.startsWith("/student/tasks?")
@@ -34,9 +36,9 @@ export function RoleSidebarNav({ classLinks, links, messageLinks, title, tone, u
             href.startsWith("/parent/students/") ? UserRound : Layers
           return (
             <Link key={href} href={href} onClick={close} aria-current={active ? "page" : undefined}
-              title={compact ? label : undefined} className={`workspace-link ${compact ? "justify-center" : ""}`}>
+              title={compact ? menuText(label) : undefined} className={`workspace-link ${compact ? "justify-center" : ""}`}>
               <Icon aria-hidden="true" className="size-5 shrink-0" />
-              <span className={compact ? "sr-only" : "min-w-0 [overflow-wrap:anywhere]"}>{label}</span>
+              <span className={compact ? "sr-only" : "min-w-0 [overflow-wrap:anywhere]"}>{menuText(label)}</span>
             </Link>
           )
         })}
@@ -44,7 +46,7 @@ export function RoleSidebarNav({ classLinks, links, messageLinks, title, tone, u
           <div role="group" aria-label="Class shortcuts" className="mt-3 grid grid-cols-1 gap-1 border-t border-sidebar-border pt-3">
             <Link href={`${home}#classes`} onClick={close} className="workspace-link">
               <GraduationCap aria-hidden className="size-5 shrink-0" />
-              {tone === "student" ? "My classes" : "Classes"}
+              {menuText(tone === "student" ? "My classes" : "Classes")}
             </Link>
             {classLinks.map(link => {
               const active = pathname === link.href || pathname.startsWith(`${link.href}/`)

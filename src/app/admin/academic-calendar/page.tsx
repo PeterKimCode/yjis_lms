@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation"
 
+import { schoolFilter } from "@/lib/school-workspace"
 import { getPrismaClient } from "@/lib/prisma"
 import {
   getCampusWhereForAdmin, getOrganizationWhereForAdmin, getScopedWhereForAdmin,
@@ -16,14 +17,15 @@ export default async function CalendarPage() {
     redirect("/admin/users")
   }
   const db = getPrismaClient()
-  const scope = getScopedWhereForAdmin(user)
+  const filter = await schoolFilter()
+  const scope = {AND:[getScopedWhereForAdmin(user),filter?{organizationId:filter}:{}]}
   const select = {
     id: true, organizationId: true, campusId: true, name: true,
     startsAt: true, endsAt: true, isActive: true,
   } as const
   const [schools, years, terms] = await Promise.all([
     db.organization.findMany({
-      where: getOrganizationWhereForAdmin(user),
+      where: filter ? {id:filter} : getOrganizationWhereForAdmin(user),
       select: {
         id: true, name: true,
         campuses: {
@@ -35,7 +37,7 @@ export default async function CalendarPage() {
     db.academicYear.findMany({
       // A campus term may use a school-wide year. In that case show the parent
       // year for context, while leaving it read-only for campus staff.
-      where: isSuperAdmin(user) ? {} : {
+      where: isSuperAdmin(user) ? scope : {
         OR: [scope, {
           campusId: null, organization: getOrganizationWhereForAdmin(user), terms: { some: scope },
         }],

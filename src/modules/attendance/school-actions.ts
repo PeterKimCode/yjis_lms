@@ -4,7 +4,7 @@ import { AttendanceStatus, NotificationChannel, NotificationType, UserRole, type
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { getPrismaClient } from "@/lib/prisma"
-import { dailyStudentSelect, effectiveSchoolSchedule, findSchoolStaffScope, getDailyStudentContext, schoolStudents, signedInRole, studentCampus, type SchoolScope } from "./school-data"
+import { dailyStudentSelect, effectiveSchoolSchedule, findSchoolStaffScope, getDailyStudentContext, getSchoolAttendanceDay, getSchoolSchedules, schoolStudents, signedInRole, studentCampus, type SchoolScope } from "./school-data"
 import { arrivalStatus, dailyLabels, dailyStatuses, parseMinute, schoolPhase, schoolScopeKey, schoolTime } from "./school-rules"
 import { issueTicket, qrSecret, ticketHash } from "./smart-rules"
 
@@ -152,6 +152,71 @@ export async function recordSchoolAttendanceQr(scope: SchoolScope, code: string)
     }
     const status = arrivalStatus(schedule, time.minute)
     await saveResult(tx, context, previous, campusId, status, null, scannedAt, "school-attendance.check-in")
+    return { ok: true, studentName: student.name, status }
+  })
+  if ("ok" in result) refreshDailyAttendance()
+  return result
+}
+
+export async function searchSchoolArrivals(input: SchoolScope, date: string, text: string) {
+  const query = z.string().trim().min(1).max(120).safeParse(text)
+  const context = await staffScope(input)
+  if (!context || !query.success) return null
+  const { scope, organization } = context
+  const schedules = await getSchoolSchedules(scope.organizationId)
+  const now = new Date()
+  const day = getSchoolAttendanceDay(scope, organization.timezone, schedules, now)
+  if (date !== day.time.date || !day.scannersOpen) return null
+  const match = { contains: query.data, mode: "insensitive" as const }
+  const rows = await getPrismaClient().user.findMany({
+    where: { AND: [
+      schoolStudents(scope, now), day.schoolDay,
+      { OR: [{ name: match }, { studentProfile: { organizationId: scope.organizationId, studentNumber: match } }] },
+    ] },
+    orderBy: [{ name: "asc" }, { id: "asc" }], take: 21,
+    select: {
+      ...dailyStudentSelect,
+      studentProfile: { select: { ...dailyStudentSelect.studentProfile.select, studentNumber: true } },
+      schoolAttendanceRecords: { where: day.recordOnDay, take: 1, select: { status: true } },
+    },
+  })
+  return {
+    more: rows.length > 20,
+    students: rows.slice(0, 20).map(student => {
+      const campusId = studentCampus(student, scope.organizationId)
+      const placement = student.studentProfile?.organizationId === scope.organizationId ? student.studentProfile : null
+      const schedule = effectiveSchoolSchedule(schedules, { ...scope, campusId })
+      const status = student.schoolAttendanceRecords[0]?.status ?? "PENDING"
+      return {
+        id: student.id, name: student.name, status,
+        detail: [placement?.studentNumber, placement?.campus?.name, placement?.currentGradeLevel?.name, placement?.homeroom?.name].filter(Boolean).join(" / "),
+        canRecord: status === "PENDING" && schoolPhase(schedule, day.time) === "open",
+      }
+    }),
+  }
+}
+
+// In-person identification without a camera only creates today's first arrival.
+// Corrections still require the existing explicit reason and review workflow.
+export async function recordSchoolArrivalByName(input: SchoolScope, date: string, studentId: string): Promise<ArrivalQrResult> {
+  const context = await staffScope(input)
+  if (!context || !id.safeParse(studentId).success) return { error: "You cannot scan for this school or campus." }
+  const { scope, organization } = context
+  const result = await getPrismaClient().$transaction<ArrivalQrResult>(async tx => {
+    const now = new Date()
+    const time = schoolTime(now, organization.timezone)
+    const student = await tx.user.findFirst({ where: { ...schoolStudents(scope, now), id: studentId }, select: dailyStudentSelect })
+    if (!student) return { error: "This student is outside your selected school or campus." }
+    const campusId = studentCampus(student, scope.organizationId)
+    const schedules = await tx.schoolAttendanceSchedule.findMany({ where: { organizationId: scope.organizationId } })
+    const schedule = effectiveSchoolSchedule(schedules, { ...scope, campusId })
+    if (!schedule || date !== time.date || schoolPhase(schedule, time) !== "open") {
+      return { error: "The school check-in window has closed." }
+    }
+    const previous = await lockTodayRecord(tx, todayKey(scope.organizationId, studentId, date), campusId)
+    if (previous.status !== "PENDING") return { error: "This student already has an attendance record." }
+    const status = arrivalStatus(schedule, time.minute)
+    await saveResult(tx, context, previous, campusId, status, "Identity verified in person.", now, "school-attendance.manual-arrival")
     return { ok: true, studentName: student.name, status }
   })
   if ("ok" in result) refreshDailyAttendance()

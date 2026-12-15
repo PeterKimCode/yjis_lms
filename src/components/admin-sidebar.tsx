@@ -1,4 +1,5 @@
 "use client"
+import { useMenuText } from "./workspace-preferences"
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
@@ -25,6 +26,7 @@ export function AdminSidebar({ role, userName, schoolOnly, messages = [], canMan
   canManageAdmissions?: boolean; pendingRequests?: number
 }) {
   const pathname = usePathname()
+  const menuText = useMenuText()
   const primary = adminPrimaryLinks.filter(([, label]) =>
     !schoolOnly || ["Overview", "Classes", "Attendance", "Users", "Files"].includes(label)
   )
@@ -36,17 +38,17 @@ export function AdminSidebar({ role, userName, schoolOnly, messages = [], canMan
         (label === "Attendance" && (pathname === "/admin/attendance" || pathname.startsWith("/admin/attendance/")))
       const Icon = href === "/admin/enrollment-requests" ? ListChecks : icons[label as keyof typeof icons] ?? Settings
       return (
-        <Link key={href} href={href} onClick={close} title={compact ? label : undefined}
+        <Link key={href} href={href} onClick={close} title={compact ? menuText(label) : undefined}
           aria-current={active ? "page" : undefined} className={`workspace-link ${compact ? "justify-center" : ""}`}>
           <Icon aria-hidden="true" className="size-5 shrink-0" />
-          <span className={compact ? "sr-only" : "min-w-0 [overflow-wrap:anywhere]"}>{label}</span>
+          <span className={compact ? "sr-only" : "min-w-0 [overflow-wrap:anywhere]"}>{menuText(label)}</span>
         </Link>
       )
     })
   }
 
   return (
-    <WorkspaceSidebar home="/admin" role={role} userName={userName} messages={messages}>
+    <WorkspaceSidebar home="/admin" role={menuText(role)} userName={userName} messages={messages}>
       {(compact, close) => <>
         {group(primary, compact, close)}
         {canManageAdmissions && group([
@@ -56,7 +58,7 @@ export function AdminSidebar({ role, userName, schoolOnly, messages = [], canMan
         ], compact, close)}
         {!schoolOnly && (
           <div role="group" aria-label="Academic setup" className="mt-3 grid grid-cols-1 gap-1 border-t border-sidebar-border pt-3">
-            {!compact && <span className="px-3 py-1 text-sm font-semibold text-muted-foreground">Academic setup</span>}
+            {!compact && <span className="px-3 py-1 text-sm font-semibold text-muted-foreground">{menuText("Academic setup")}</span>}
             {group(adminSetupLinks, compact, close)}
           </div>
         )}

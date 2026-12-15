@@ -1,15 +1,18 @@
-import { HelpTooltip } from "@/components/help-tooltip"
+import { RecoveryIssueDialog } from "@/modules/auth/recovery-dialog"
+import { canIssueRecovery } from "@/modules/auth/recovery-rules"
 import { Switch } from "@/components/ui/switch"
 import Link from "next/link"
 import { notFound } from "next/navigation"
 import type { ReactNode } from "react"
-import { AttendanceStatus, FinalGradeStatus, UserRole } from "@prisma/client"
+import { UserRole } from "@prisma/client"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { formatDateTimeInTimeZone } from "@/lib/timezone"
 import { requireAdmin } from "@/modules/admin/access"
 import { getAdminUserDetail } from "@/modules/admin/data"
+import { getStudentSummary, studentEnrollmentsInScope } from "@/modules/admin/student-summary"
+import { StudentSummaryPanel } from "@/modules/admin/student-summary-panel"
 import { hasSuperAdminRole } from "@/modules/admin/scope-rules"
 import { TranscriptDownloadButton } from "@/modules/documents/transcript-download-button"
 import {
@@ -61,7 +64,11 @@ export default async function AdminUserDetailPage({
   const readOnly = roles.includes(UserRole.SUPER_ADMIN) && !canManageAdminRoles
   const isParent = roles.includes(UserRole.PARENT)
   const isStudent = roles.includes(UserRole.STUDENT)
-  const enrollmentData = await getUserEnrollmentData(user.id)
+  const [enrollmentData, summary] = await Promise.all([
+    getUserEnrollmentData(user.id),
+    isStudent && !readOnly ? getStudentSummary(currentAdmin, user) : null,
+  ])
+  const enrollments = isStudent ? studentEnrollmentsInScope(currentAdmin, user) : []
   const linkedStudentIds = new Set(
     user.parentRelations.map((relation) => relation.studentId)
   )
@@ -76,7 +83,7 @@ export default async function AdminUserDetailPage({
   )
 
   return (
-    <div id="student-enrollment" className="mx-auto w-full min-w-0 max-w-[1216px] scroll-mt-20 space-y-6">
+    <div className="mx-auto w-full min-w-0 max-w-[1216px] space-y-6">
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 [overflow-wrap:anywhere]">
           <AdminPageHeader
@@ -93,28 +100,30 @@ export default async function AdminUserDetailPage({
         </Button>
       </div>
 
-      {enrollmentData && !readOnly ? <section aria-labelledby="enrollment-heading" className="space-y-4">
+      {summary ? (
+        <StudentSummaryPanel key={user.id} student={summary} enrollment={Boolean(enrollmentData)} family={!isSchoolAdminOnly}>
+          {!isSchoolAdminOnly ? <StudentDocuments user={{ ...user, enrollments }} /> : null}
+        </StudentSummaryPanel>
+      ) : null}
+
+      {enrollmentData && !readOnly ? <section id="student-enrollment" aria-labelledby="enrollment-heading" className="scroll-mt-20 space-y-4">
         <h2 id="enrollment-heading" className="border-b border-input pb-3 text-xl font-semibold">
           {enrollmentData.mode === "student" ? "Student enrollment" : "Assigned classes / Student enrollment"}
         </h2>
         <UserEnrollmentPanel key={user.id} userId={user.id} userName={user.name} data={enrollmentData} />
       </section> : null}
 
-      {isStudent && !isSchoolAdminOnly ? (
-        <StudentAcademicOverview user={user} />
-      ) : null}
-
-      {isStudent && !isSchoolAdminOnly ? (
-        <DetailsSection title="Documents" help={<HelpTooltip>Report card: K-12 style term summary. Transcript: university-style
-        credit/GPA record. PDFs are generated directly; storing PDFs in MinIO is
-        a future enhancement.</HelpTooltip>} defaultOpen>
-          <StudentDocuments user={user} />
+      {summary && !isSchoolAdminOnly ? (
+        <DetailsSection title="Class academic records">
+          <EnrolledClassesTable enrollments={enrollments} studentId={user.id} />
         </DetailsSection>
       ) : null}
 
       <div id="account-details" className="scroll-mt-20">
         <DetailsSection title="Account details" defaultOpen>
           {readOnly ? <p className="text-sm text-muted-foreground">This Super Admin account is read-only. Only Super Admins can edit it.</p> : <>
+          {user.email && user.isActive && user.organization.isActive && canIssueRecovery(currentAdmin, user, new Date()) &&
+            <RecoveryIssueDialog key={user.id} userId={user.id} name={user.name} loginId={user.email} school={user.organization.name} />}
           <AdminUserAvatarForm
             avatarUrl={
               user.avatarFileAsset
@@ -147,7 +156,7 @@ export default async function AdminUserDetailPage({
       ) : null}
 
       {isStudent && !isSchoolAdminOnly ? (
-        <DetailsSection title="Linked parents" defaultOpen>
+        <DetailsSection id="linked-parents" title="Linked parents" defaultOpen>
           <StudentLinks
             parentOptions={parentOptions}
             relations={user.studentParentRelations}
@@ -236,98 +245,24 @@ function StudentDocuments({ user }: { user: DetailUser }) {
   )
 }
 
-function StudentAcademicOverview({ user }: { user: DetailUser }) {
-  const summary = getStudentAcademicSummary(user.enrollments)
-
-  return (
-    <div className="space-y-4">
-      <div>
-        <h2 className="text-lg font-semibold lms-help-heading">Student academic overview<HelpTooltip>Read-only academic activity for this student across enrolled classes.</HelpTooltip></h2>
-      </div>
-
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-6">
-        <SummaryItem
-          label="Enrolled classes"
-          value={summary.enrolledClasses.toString()}
-        />
-        <SummaryItem
-          label="Attendance rate"
-          value={summary.totalSessions ? `${summary.attendanceRate.toFixed(1)}%` : "No records"}
-        />
-        <SummaryItem
-          label="Lesson completion"
-          value={`${summary.lessonCompletionRate.toFixed(1)}%`}
-        />
-        <SummaryItem
-          label="Assignments submitted"
-          value={`${summary.submittedAssignments}/${summary.assignmentCount}`}
-        />
-        <SummaryItem
-          label="Quiz attempts"
-          value={summary.quizAttempts.toString()}
-        />
-        <SummaryItem
-          label="Published grades"
-          value={summary.publishedGrades.toString()}
-        />
-      </div>
-
-      <DetailsSection title="Student placement" defaultOpen>
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-          <SummaryItem
-            label="Campus"
-            value={user.studentProfile?.campus?.name ?? "-"}
-          />
-          <SummaryItem
-            label="Grade level"
-            value={user.studentProfile?.currentGradeLevel?.name ?? "-"}
-          />
-          <SummaryItem
-            label="Homeroom"
-            value={user.studentProfile?.homeroom?.name ?? "-"}
-          />
-          <SummaryItem
-            label="Student number"
-            value={user.studentProfile?.studentNumber ?? "-"}
-          />
-        </div>
-      </DetailsSection>
-
-      <DetailsSection title="Class academic records">
-        <EnrolledClassesTable enrollments={user.enrollments} studentId={user.id} />
-      </DetailsSection>
-    </div>
-  )
-}
-
-function SummaryItem({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="min-w-0 rounded-lg border bg-white p-3">
-      <div className="text-xs font-medium text-muted-foreground">{label}</div>
-      <div className="mt-1 truncate text-sm font-medium" title={value}>
-        {value}
-      </div>
-    </div>
-  )
-}
-
 function DetailsSection({
+  id,
   title,
-  help,
   children,
   defaultOpen = false,
 }: {
+  id?: string
   title: string
-  help?: ReactNode
   children: ReactNode
   defaultOpen?: boolean
 }) {
   return (
     <details
-      className="rounded-lg border bg-white p-4 open:space-y-4"
+      id={id}
+      className="scroll-mt-20 rounded-lg border bg-white p-4 open:space-y-4"
       open={defaultOpen}
     >
-      <summary className="cursor-pointer text-sm font-semibold">{title}{help}</summary>
+      <summary className="cursor-pointer text-sm font-semibold">{title}</summary>
       <div className="pt-4">{children}</div>
     </details>
   )
@@ -558,115 +493,6 @@ function StudentLinks({
       </div>
     </FormCard>
   )
-}
-
-function getStudentAcademicSummary(enrollments: StudentEnrollment[]) {
-  const attendanceRows = getAttendanceRows(enrollments)
-  const attendanceSummary = getAttendanceSummary(attendanceRows)
-  const lessons = enrollments.flatMap(
-    (enrollment) => enrollment.classSection.lessons
-  )
-  const completedLessons = lessons.filter(
-    (lesson) => lesson.videoProgress[0]?.completed
-  ).length
-  const assignments = enrollments.flatMap(
-    (enrollment) => enrollment.classSection.assignments
-  )
-  const submittedAssignments = assignments.filter(
-    (assignment) => assignment.submissions[0]?.submittedAt
-  ).length
-  const quizAttempts = enrollments.reduce(
-    (count, enrollment) =>
-      count +
-      enrollment.classSection.quizzes.reduce(
-        (quizCount, quiz) => quizCount + quiz.attempts.length,
-        0
-      ),
-    0
-  )
-  const publishedGrades = enrollments.reduce(
-    (count, enrollment) =>
-      count +
-      enrollment.classSection.finalGrades.filter((grade) =>
-        ([FinalGradeStatus.PUBLISHED, FinalGradeStatus.FINALIZED] as FinalGradeStatus[]).includes(
-          grade.status
-        )
-      ).length,
-    0
-  )
-
-  return {
-    enrolledClasses: enrollments.length,
-    attendanceRate: attendanceSummary.rate,
-    totalSessions: attendanceSummary.total,
-    lessonCompletionRate: lessons.length
-      ? (completedLessons / lessons.length) * 100
-      : 0,
-    assignmentCount: assignments.length,
-    submittedAssignments,
-    quizAttempts,
-    publishedGrades,
-  }
-}
-
-function getAttendanceRows(enrollments: StudentEnrollment[]) {
-  return enrollments.flatMap((enrollment) =>
-    enrollment.classSection.attendanceSessions.flatMap((session) =>
-      session.records.map((record) => ({
-        enrollment,
-        section: enrollment.classSection,
-        session,
-        classSession: session.classSession,
-        record,
-      }))
-    )
-  )
-}
-
-function getAttendanceSummary(records: ReturnType<typeof getAttendanceRows>) {
-  const counted = records.filter(
-    (row) => row.record.status !== AttendanceStatus.PENDING
-  )
-  const present = counted.filter(
-    (row) => row.record.status === AttendanceStatus.PRESENT
-  ).length
-  const late = counted.filter(
-    (row) => row.record.status === AttendanceStatus.LATE
-  ).length
-  const absent = counted.filter((row) =>
-    ([
-      AttendanceStatus.ABSENT,
-      AttendanceStatus.SICK_LEAVE,
-      AttendanceStatus.OFFICIAL_ABSENCE,
-    ] as AttendanceStatus[]).includes(row.record.status)
-  ).length
-  const rate = counted.length
-    ? (counted.reduce((sum, row) => sum + attendanceCredit(row.record.status), 0) /
-        counted.length) *
-      100
-    : 0
-
-  return {
-    total: counted.length,
-    present,
-    late,
-    absent,
-    rate,
-  }
-}
-
-function attendanceCredit(status: AttendanceStatus) {
-  if (status === AttendanceStatus.PRESENT) return 1
-  if (status === AttendanceStatus.LATE) return 0.5
-  if (
-    status === AttendanceStatus.EXCUSED ||
-    status === AttendanceStatus.SICK_LEAVE ||
-    status === AttendanceStatus.OFFICIAL_ABSENCE
-  ) {
-    return 1
-  }
-  if (status === AttendanceStatus.EARLY_LEAVE) return 0.75
-  return 0
 }
 
 function formatInstructors(

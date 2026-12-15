@@ -1,214 +1,136 @@
-import { HelpTooltip } from "@/components/help-tooltip"
 import Link from "next/link"
-
 import { CurrentWorkspaceShell } from "@/components/current-workspace-shell"
+import { HelpTooltip } from "@/components/help-tooltip"
 import { Button } from "@/components/ui/button"
-import {
-  archiveNotificationAction,
-  markNotificationReadAction,
-  markNotificationUnreadAction,
-  openNotificationAction,
-} from "@/modules/notifications/actions"
-import { getNotificationCenter } from "@/modules/notifications/data"
-import { MarkAllNotificationsReadButton } from "@/modules/notifications/notification-actions"
-import { notificationFilters } from "@/modules/notifications/types"
+import { workspaceLanguage } from "@/lib/workspace-language"
+import { getPostLoginPath } from "@/modules/auth/roles"
 import { StatusBadge } from "@/modules/dashboards/components"
+import { markNotificationReadAction, markNotificationUnreadAction, openNotificationAction } from "@/modules/notifications/actions"
+import { getNotificationCenter } from "@/modules/notifications/data"
+import { MarkAllNotificationsReadButton, NotificationArchiveBar } from "@/modules/notifications/notification-actions"
+import { notificationFilters, notificationSegments } from "@/modules/notifications/types"
 
 export const metadata = { title: "Notifications" }
 
-export default async function NotificationsPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ filter?: string; q?: string }>
+type Alerts = Awaited<ReturnType<typeof getNotificationCenter>>["notifications"]
+const filterKo = { all: "전체", unread: "읽지 않음", messages: "메시지", assignments: "과제",
+  quizzes: "시험과 퀴즈", grades: "성적", boards: "게시판", documents: "증명서", attendance: "출석" }
+const typeKo: Record<string, string> = { Assignment: "과제", Attendance: "출석", Grade: "성적", Board: "게시판",
+  Message: "메시지", Quiz: "시험과 퀴즈", Document: "증명서", System: "시스템" }
+
+export default async function NotificationsPage({ searchParams }: {
+  searchParams: Promise<{ filter?: string; segment?: string; q?: string }>
 }) {
-  const params = await searchParams
-  const { filter, notifications, q, user } = await getNotificationCenter({
-    filter: params.filter ?? "all",
-    q: params.q ?? "",
+  const [data, language] = await Promise.all([getNotificationCenter(await searchParams), workspaceLanguage()])
+  const { filter, segment, notifications, q, user, timezone, hasMore } = data
+  const ko = language === "ko"
+  const archived = segment === "archived"
+  const unread = notifications.filter(item => !item.readAt)
+  const read = notifications.filter(item => item.readAt)
+  const params = new URLSearchParams()
+  if (q) params.set("q", q)
+  if (filter !== "all") params.set("filter", filter)
+  function href(key: string) {
+    const query = new URLSearchParams(params)
+    if (key !== "all") query.set("segment", key)
+    return "/notifications" + (query.size ? "?" + query : "")
+  }
+  const formatter = new Intl.DateTimeFormat(ko ? "ko-KR" : "en-US", {
+    dateStyle: "medium", timeStyle: "short", timeZone: timezone,
   })
-  const unreadNotifications = notifications.filter(
-    (notification) => !notification.readAt
-  )
-  const readNotifications = notifications.filter((notification) => notification.readAt)
+  function group(rows: Alerts, heading: string) {
+    if (!rows.length) return null
+    return (
+      <section className="space-y-2">
+        <h2 className="text-lg font-semibold">{heading} ({rows.length})</h2>
+        <div className="divide-y border-y">
+          {rows.map(item => (
+            <article key={item.id} className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2 py-4">
+              <div className="min-w-0 flex-1 basis-72 space-y-1 wrap-anywhere">
+                <div className="flex flex-wrap items-center gap-2">
+                  <StatusBadge label={ko ? typeKo[item.typeLabel] ?? item.typeLabel : item.typeLabel} value={item.type} />
+                  {!item.readAt && <StatusBadge label={ko ? "읽지 않음" : "Unread"} value="PENDING" />}
+                  <time dateTime={item.createdAt.toISOString()} className="text-sm text-muted-foreground">{formatter.format(item.createdAt)}</time>
+                </div>
+                <h3 className="font-semibold">{item.title}</h3>
+                {item.body && <p className="text-muted-foreground">{item.body}</p>}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {!archived && item.actionUrl && (
+                  <form action={openNotificationAction}>
+                    <input name="notificationId" type="hidden" value={item.id} />
+                    <Button className="min-h-11" type="submit">{ko ? "열기" : "Open"}</Button>
+                  </form>
+                )}
+                {!archived && (
+                  <form action={item.readAt ? markNotificationUnreadAction : markNotificationReadAction}>
+                    <input name="notificationId" type="hidden" value={item.id} />
+                    <Button className="min-h-11" type="submit" variant="outline">
+                      {item.readAt ? ko ? "읽지 않음 처리" : "Mark unread" : ko ? "읽음 처리" : "Mark read"}
+                    </Button>
+                  </form>
+                )}
+                <Button className="min-h-11" form="notification-archive" name={archived ? "restore" : "archive"}
+                  value={item.id} type="submit" variant="outline">
+                  {archived ? ko ? "복원" : "Restore" : ko ? "보관" : "Archive"}
+                </Button>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+    )
+  }
 
   return (
     <CurrentWorkspaceShell>
-    <main className="app-shell-surface flex-1 px-4 py-8">
-      <div className="mx-auto w-full max-w-6xl space-y-6">
-        <Button asChild size="sm" variant="outline">
-          <Link href={getDashboardHref(user.roleAssignments.map((item) => item.role))}>
-            Back
-          </Link>
-        </Button>
-        <div className="space-y-1">
-          <h1 className="text-2xl font-semibold tracking-tight lms-help-heading">
-            Notifications
-          <HelpTooltip>In-app LMS alerts. Counts update on page load and navigation.</HelpTooltip></h1>
-        </div>
-
-        <div className="lms-soft-panel flex flex-col gap-3 rounded-lg p-4">
-          <form className="flex flex-col gap-2 md:flex-row">
-            <input
-              className="h-9 rounded-md border bg-background px-3 text-sm md:max-w-sm"
-              defaultValue={q}
-              name="q"
-              placeholder="Search notifications..."
-            />
-            <select
-              className="h-9 rounded-md border bg-background px-3 text-sm"
-              defaultValue={filter}
-              name="filter"
-            >
-              {notificationFilters.map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-            <div className="flex gap-2">
-              <Button type="submit" variant="outline">
-                Filter
-              </Button>
-              <Button asChild type="button" variant="ghost">
-                <Link href="/notifications">Reset</Link>
-              </Button>
-            </div>
-          </form>
-          <MarkAllNotificationsReadButton />
-        </div>
-
-        {notifications.length ? (
-          <div className="space-y-6">
-            {unreadNotifications.length ? (
-              <NotificationGroup
-                notifications={unreadNotifications}
-                title={`Unread (${unreadNotifications.length})`}
-              />
-            ) : null}
-            {readNotifications.length ? (
-              <NotificationGroup
-                notifications={readNotifications}
-                title={unreadNotifications.length ? "Earlier" : "All notifications"}
-              />
-            ) : null}
+      <main className="app-shell-surface min-w-0 flex-1 px-4 py-8">
+        <div className="mx-auto w-full max-w-6xl space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h1 className="text-2xl font-semibold tracking-tight lms-help-heading">
+              {ko ? "알림" : "Notifications"}
+              <HelpTooltip>{ko ? "메시지, 과제, 시험, 검토 요청은 확인할 알림에 표시됩니다. 읽음 여부로 업무 완료를 판단하지 않습니다." :
+                "Follow up includes messages, assignments, exams and review requests. Marking an alert read does not complete the task."}</HelpTooltip>
+            </h1>
+            <Button asChild className="min-h-11" variant="outline">
+              <Link href={getPostLoginPath(user.roleAssignments)}>{ko ? "첫 화면" : "Back"}</Link>
+            </Button>
           </div>
-        ) : (
-          <div className="rounded-lg border border-dashed border-slate-300 bg-white/80 p-8 text-center text-sm text-muted-foreground">
-            No notifications yet.
+          <nav aria-label={ko ? "알림 분류" : "Notification sections"} className="flex flex-wrap gap-1 border-b pb-2">
+            {notificationSegments.map(([key, label, localized]) => (
+              <Link key={key} href={href(key)} aria-current={key === segment ? "page" : undefined}
+                className="inline-flex min-h-11 items-center rounded-lg px-3 font-semibold hover:bg-muted aria-[current=page]:bg-foreground aria-[current=page]:text-white">
+                {ko ? localized : label}
+              </Link>
+            ))}
+          </nav>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <form action="/notifications" className="flex min-w-0 grow basis-full flex-wrap xl:basis-[38rem] items-center gap-2">
+              <input type="hidden" name="segment" value={segment} />
+              <input className="h-11 min-w-0 grow basis-full rounded-lg sm:basis-52 border border-input bg-background px-3 text-base md:max-w-sm"
+                defaultValue={q} key={q} name="q" maxLength={150} type="search"
+                aria-label={ko ? "알림 검색" : "Search notifications"} placeholder={ko ? "알림 검색" : "Search notifications…"} />
+              <select className="h-11 w-full max-w-full rounded-lg border border-input bg-background px-3 text-base sm:w-auto"
+                key={filter} defaultValue={filter} name="filter" aria-label={ko ? "알림 필터" : "Notification filter"}>
+                {notificationFilters.map(([value, label]) => <option key={value} value={value}>{ko ? filterKo[value] : label}</option>)}
+              </select>
+              <Button className="min-h-11" type="submit" variant="outline">{ko ? "적용" : "Filter"}</Button>
+              <Button asChild className="min-h-11" variant="ghost"><Link href="/notifications">{ko ? "초기화" : "Reset"}</Link></Button>
+            </form>
+            {!archived && <MarkAllNotificationsReadButton />}
           </div>
-        )}
-      </div>
-    </main>
+          <NotificationArchiveBar key={href(segment)} />
+          {hasMore && <p className="text-muted-foreground">{ko ? "최근 100건을 표시합니다. 검색어로 범위를 좁히세요." : "Showing the latest 100. Use search to narrow the list."}</p>}
+          {archived ? group(notifications, ko ? "보관함" : "Archived") : <>
+            {group(unread, ko ? "읽지 않음" : "Unread")}
+            {group(read, ko ? "읽음" : "Read")}
+          </>}
+          {!notifications.length && <p role="status" className="py-8 text-center text-muted-foreground">
+            {q || filter !== "all" ? ko ? "조건에 맞는 알림이 없습니다." : "No alerts match these filters."
+              : ko ? "이 분류에 알림이 없습니다." : "No notifications in this section."}
+          </p>}
+        </div>
+      </main>
     </CurrentWorkspaceShell>
   )
-}
-
-function NotificationGroup({
-  notifications,
-  title,
-}: {
-  notifications: Awaited<ReturnType<typeof getNotificationCenter>>["notifications"]
-  title: string
-}) {
-  return (
-    <section className="space-y-3">
-      <h2 className="text-sm font-semibold text-muted-foreground">{title}</h2>
-      <div className="grid gap-3">
-        {notifications.map((notification) => (
-          <article
-            className={`lms-card rounded-lg p-4 ${
-              notification.readAt ? "" : "border-primary/50 bg-primary/5"
-            }`}
-            key={notification.id}
-          >
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-              <div className="min-w-0 space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <StatusBadge label={notification.typeLabel} value={notification.type} />
-                  {!notification.readAt ? (
-                    <StatusBadge label="Unread" value="PENDING" />
-                  ) : null}
-                </div>
-                <h3 className="font-semibold">{notification.title}</h3>
-                {notification.body ? (
-                  <p className="text-sm text-muted-foreground">
-                    {notification.body}
-                  </p>
-                ) : null}
-                <p className="text-xs text-muted-foreground">
-                  {formatDate(notification.createdAt)}
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {notification.actionUrl ? (
-                  <form action={openNotificationAction}>
-                    <input
-                      name="notificationId"
-                      type="hidden"
-                      value={notification.id}
-                    />
-                    <Button size="sm" type="submit">
-                      Open
-                    </Button>
-                  </form>
-                ) : null}
-                <form
-                  action={
-                    notification.readAt
-                      ? markNotificationUnreadAction
-                      : markNotificationReadAction
-                  }
-                >
-                  <input
-                    name="notificationId"
-                    type="hidden"
-                    value={notification.id}
-                  />
-                  <Button size="sm" type="submit" variant="outline">
-                    {notification.readAt ? "Mark unread" : "Mark read"}
-                  </Button>
-                </form>
-                <form action={archiveNotificationAction}>
-                  <input
-                    name="notificationId"
-                    type="hidden"
-                    value={notification.id}
-                  />
-                  <Button size="sm" type="submit" variant="destructive">
-                    Archive
-                  </Button>
-                </form>
-              </div>
-            </div>
-          </article>
-        ))}
-      </div>
-    </section>
-  )
-}
-
-function formatDate(value: Date) {
-  return new Intl.DateTimeFormat("en", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(value)
-}
-
-function getDashboardHref(roles: string[]) {
-  if (
-    roles.some((role) =>
-      ["SUPER_ADMIN", "ORG_ADMIN", "SCHOOL_ADMIN", "ACADEMIC_STAFF"].includes(
-        role
-      )
-    )
-  ) {
-    return "/admin"
-  }
-  if (roles.some((role) => ["INSTRUCTOR", "HOMEROOM_TEACHER"].includes(role))) {
-    return "/instructor"
-  }
-  if (roles.includes("STUDENT")) return "/student"
-  if (roles.includes("PARENT")) return "/parent"
-
-  return "/"
 }

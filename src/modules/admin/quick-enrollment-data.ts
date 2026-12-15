@@ -1,6 +1,7 @@
 import "server-only"
 
 import type { Prisma } from "@prisma/client"
+import { schoolFilter } from "@/lib/school-workspace"
 import { getPrismaClient } from "@/lib/prisma"
 import { requireAnyRole } from "@/modules/auth/permissions"
 import { canReview, reviewScope } from "@/modules/catalog/rules"
@@ -259,5 +260,12 @@ export async function getUserCreationOptions(source: "users" | "classes", sectio
     const section = toQuickClass(rows[0])
     return { ...common, section, classes: [], schools: schools.filter(s => s.id === section.organizationId) }
   }
-  return { ...common, section: null, classes: rows.filter(hasQuickInstructor).map(toQuickClass), schools }
+  const focus = await schoolFilter()
+  const inSchool = (row: { organizationId: string }) => !focus || row.organizationId === focus
+  return {
+    ...common, section: null,
+    grades: grades.filter(inSchool), homerooms: homerooms.filter(inSchool),
+    classes: rows.filter(inSchool).filter(hasQuickInstructor).map(toQuickClass),
+    schools: schools.filter(s => !focus || s.id === focus),
+  }
 }

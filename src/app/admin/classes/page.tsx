@@ -1,3 +1,4 @@
+import { schoolFilter } from "@/lib/school-workspace"
 import { getPrismaClient } from "@/lib/prisma"
 import {
   getClassSectionWhereForAdmin, getCourseWhereForAdmin, getOrganizationWhereForAdmin,
@@ -16,10 +17,11 @@ export default async function ClassesPage({ searchParams }: {
   const admin = await requireAdmin()
   const db = getPrismaClient()
   // Management includes closed and unstaffed classes. Only a subset can use quick enrollment.
-  const scope = getClassSectionWhereForAdmin(admin)
+  const focus = await schoolFilter()
+  const scope = focus ? {organizationId:focus} : getClassSectionWhereForAdmin(admin)
   const [schools, rows, subjects, query] = await Promise.all([
     db.organization.findMany({
-      where: getOrganizationWhereForAdmin(admin),
+      where: focus ? {id:focus} : getOrganizationWhereForAdmin(admin),
       select: { id: true, name: true, isActive: true },
       orderBy: [{ name: "asc" }, { id: "asc" }],
     }),
@@ -36,7 +38,7 @@ export default async function ClassesPage({ searchParams }: {
       },
     }),
     db.course.findMany({
-      where: getCourseWhereForAdmin(admin),
+      where: focus ? {organizationId:focus} : getCourseWhereForAdmin(admin),
       select: {
         id: true, title: true, code: true, organizationId: true, credits: true, defaultDeliveryMode: true,
         organization: { select: { name: true } }, campus: { select: { name: true } },

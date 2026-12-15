@@ -6,7 +6,7 @@ import { z } from "zod"
 
 import { getPrismaClient } from "@/lib/prisma"
 import { writeAuditLog } from "@/modules/audit/service"
-import { verifyPassword } from "@/modules/auth/password"
+import { canUpgradeLegacySession, credentialVersion, verifyPassword } from "@/modules/auth/password"
 import { createNotificationsForUsers } from "@/modules/notifications/service"
 
 const credentialsSchema = z.object({
@@ -46,7 +46,7 @@ const redisGlobal =
     __lmsRedis?: Redis
   }
 
-function getRateLimitRedis() {
+export function getRateLimitRedis() {
   if (!process.env.REDIS_URL) return null
   if (!redisGlobal.__lmsRedis) {
     redisGlobal.__lmsRedis = new Redis(process.env.REDIS_URL, {
@@ -128,7 +128,7 @@ export const authOptions: NextAuthOptions = {
         }
 
         if (isAdminLogin) {
-          clearLoginAttempts(email)
+          void clearLoginAttempts(email)
         } else if (await isLoginRateLimited(email)) {
           throw new Error("AccountLocked")
         }
@@ -139,12 +139,6 @@ export const authOptions: NextAuthOptions = {
           throw new Error("OrganizationUnavailable")
         }
 
-        const hasPasswordConfigured = usableUsers.some((user) => user.passwordHash)
-
-        if (usableUsers.length > 0 && !hasPasswordConfigured) {
-          throw new Error("AccountNotConfigured")
-        }
-
         for (const user of usableUsers) {
           if (!user.passwordHash) {
             continue
@@ -153,7 +147,7 @@ export const authOptions: NextAuthOptions = {
           const isValidPassword = await verifyPassword(password, user.passwordHash)
 
           if (isValidPassword) {
-            clearLoginAttempts(email)
+            void clearLoginAttempts(email)
             if (
               user.roleAssignments.some((assignment) =>
                 adminLoginRoles.has(assignment.role)
@@ -169,6 +163,7 @@ export const authOptions: NextAuthOptions = {
             }
             return {
               id: user.id,
+              credentialVersion: credentialVersion(user.id, user.passwordHash),
               email: user.email,
               name: user.name,
               roleAssignments: user.roleAssignments,
@@ -213,11 +208,26 @@ export const authOptions: NextAuthOptions = {
     }),
   ],
   callbacks: {
-    jwt({ token, user, trigger }) {
+    async jwt({ token, user, trigger }) {
       if (user) {
         token.id = user.id
+        token.credentialVersion = user.credentialVersion
         token.roleAssignments = user.roleAssignments ?? []
         token.fixedSessionExpiresAt = Date.now() + sessionMaxAgeSeconds * 1000
+      } else {
+        const revoked = { id: "", roleAssignments: [], fixedSessionExpiresAt: 1 }
+        if (!token.id || (token.fixedSessionExpiresAt && token.fixedSessionExpiresAt <= Date.now())) return revoked
+        const prisma = getPrismaClient()
+        const account = await prisma.user.findUnique({
+          where: { id: token.id },
+          select: { passwordHash: true, isActive: true, updatedAt: true, organization: { select: { isActive: true } } },
+        })
+        if (!account?.passwordHash || !account.isActive || !account.organization.isActive) return revoked
+        const version = credentialVersion(token.id, account.passwordHash)
+        if (token.credentialVersion && token.credentialVersion !== version) return revoked
+        if (!token.credentialVersion &&
+            !canUpgradeLegacySession(account.updatedAt, token.fixedSessionExpiresAt, sessionMaxAgeSeconds)) return revoked
+        token.credentialVersion = version
       }
       if (trigger === "update") {
         token.fixedSessionExpiresAt = Date.now() + sessionMaxAgeSeconds * 1000
@@ -226,6 +236,7 @@ export const authOptions: NextAuthOptions = {
       return token
     },
     session({ session, token }) {
+      if (!token.id) return { expires: new Date(0).toISOString(), fixedSessionExpiresAt: 1 }
       if (session.user) {
         session.user.id = token.id
         session.user.roleAssignments = token.roleAssignments ?? []
@@ -312,10 +323,10 @@ async function recordFailedLogin(email: string) {
   return Boolean(attempt.lockedUntil && attempt.lockedUntil > now)
 }
 
-function clearLoginAttempts(email: string) {
+export async function clearLoginAttempts(email: string) {
   const redis = getRateLimitRedis()
   if (redis) {
-    redis
+    await redis
       .del(getLoginAttemptKey(email), getLoginLockKey(email))
       .catch((error: unknown) => {
         console.error("Redis login rate-limit clear failed", {

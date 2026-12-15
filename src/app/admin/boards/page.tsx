@@ -43,7 +43,7 @@ export default async function AdminBoardsPage({
   const q = params.q?.trim() ?? ""
   const admin = await getAcademicSetupOptions()
   const boards = await getPrismaClient().board.findMany({
-    where: getScopedWhereForAdmin(admin.user),
+    where: admin.focus ? {organizationId:admin.focus} : getScopedWhereForAdmin(admin.user),
     include: {
       campus: true,
       classSection: { include: { course: true } },

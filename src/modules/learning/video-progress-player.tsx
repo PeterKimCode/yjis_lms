@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 
+import { LessonContinuation, consumeAutoPlay, type LessonSequence } from "./lesson-continuation"
 import { useProgressSave } from "./use-progress-save"
 import {
   addWatchedInterval,
@@ -21,6 +22,7 @@ export function VideoProgressPlayer({
   initialWatchedIntervals,
   initialProgressRate = 0,
   initialCompleted = false,
+  sequence,
 }: {
   classSectionId: string
   lessonId: string
@@ -31,18 +33,18 @@ export function VideoProgressPlayer({
   initialWatchedSeconds?: number
   initialProgressRate?: number
   initialCompleted?: boolean
+  sequence: LessonSequence
 }) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const intervalsRef = useRef<WatchedInterval[]>(readWatchedIntervals(initialWatchedIntervals, initialWatchedSeconds))
   const lastSampleRef = useRef<number | null>(null)
   const watchedRef = useRef(Math.max(0, initialWatchedSeconds))
-  const [watchedSeconds, setWatchedSeconds] = useState(
-    Math.max(0, initialWatchedSeconds)
-  )
+  const [duration, setDuration] = useState(durationSeconds || 0)
   const [lastPositionSeconds, setLastPositionSeconds] = useState(
     Math.max(0, initialLastPositionSeconds)
   )
-  const { save, saveStatus, progressRate, completed } = useProgressSave(initialProgressRate, initialCompleted)
+  const [ended, setEnded] = useState(false)
+  const { save, saveStatus, progressRate, completed, saved } = useProgressSave(initialProgressRate, initialCompleted)
   const [hasRestoredPosition, setHasRestoredPosition] = useState(false)
 
   const persist = useCallback(() => {
@@ -67,7 +69,6 @@ export function VideoProgressPlayer({
     if (nextWatchedSeconds <= 0 && measuredPosition <= 0) return
 
     watchedRef.current = nextWatchedSeconds
-    setWatchedSeconds(nextWatchedSeconds)
     return save({
       classSectionId,
       lessonId,
@@ -91,10 +92,14 @@ export function VideoProgressPlayer({
       <video
         className="aspect-video w-full rounded-md border bg-black"
         controls
-        onEnded={() => void persist()}
+        playsInline
+        onEnded={() => { setEnded(true); void persist() }}
         onLoadedMetadata={() => {
           const video = videoRef.current
-          if (!video || hasRestoredPosition || initialLastPositionSeconds <= 0) {
+          if (!video) return
+          if (Number.isFinite(video.duration)) setDuration(Math.floor(video.duration))
+          if (consumeAutoPlay(sequence, lessonId)) void video.play().catch(() => { /* Use native play if blocked. */ })
+          if (hasRestoredPosition || initialLastPositionSeconds <= 0) {
             return
           }
           video.currentTime = Math.min(
@@ -103,8 +108,9 @@ export function VideoProgressPlayer({
           )
           setHasRestoredPosition(true)
         }}
-        onPause={() => void persist()}
+        onPause={(event) => { if (!event.currentTarget.ended) void persist() }}
         onPlay={(event) => {
+          setEnded(false)
           lastSampleRef.current = event.currentTarget.currentTime < 1 ? 0 : event.currentTarget.currentTime
         }}
         onSeeking={() => { lastSampleRef.current = null }}
@@ -129,7 +135,6 @@ export function VideoProgressPlayer({
               getWatchedSeconds(intervalsRef.current)
             )
             watchedRef.current = nextWatchedSeconds
-            setWatchedSeconds(nextWatchedSeconds)
           }
 
           lastSampleRef.current = event.currentTarget.currentTime
@@ -138,13 +143,10 @@ export function VideoProgressPlayer({
         ref={videoRef}
         src={videoUrl}
       />
-      <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-        <span>Progress: {progressRate.toFixed(1)}%</span>
-        <span>Watched: {watchedSeconds}s</span>
-        <span>Position: {lastPositionSeconds}s</span>
-        <span>{completed ? "Completed" : "In progress"}</span>
+      <LessonContinuation sequence={sequence} ended={ended} saved={saved} completed={completed}
+        rate={progressRate} duration={duration} position={lastPositionSeconds}>
         {saveStatus}
-      </div>
+      </LessonContinuation>
     </div>
   )
 }

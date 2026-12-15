@@ -14,12 +14,14 @@ declare module "next-auth" {
 
   interface User {
     roleAssignments?: SessionRoleAssignment[]
+    credentialVersion?: string
   }
 }
 
 declare module "next-auth/jwt" {
   interface JWT extends DefaultJWT {
     id: string
+    credentialVersion?: string
     fixedSessionExpiresAt?: number | null
     roleAssignments?: SessionRoleAssignment[]
   }

@@ -4,6 +4,8 @@ import { useState } from "react"
 import { saveLesson } from "./actions"
 import { useRouter } from "next/navigation"
 
+export { BulkVideoUpload } from "./bulk-video-upload"
+
 export function BulkLessonUpload({ classSectionId }: { classSectionId: string }) {
   const router = useRouter()
   const [busy, setBusy] = useState(false)

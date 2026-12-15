@@ -3,6 +3,7 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
 import { useSearchParams } from "next/navigation"
 import { LayoutGrid, List } from "lucide-react"
+import { useWorkspaceLanguage } from "@/components/workspace-preferences"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
@@ -16,6 +17,7 @@ export function ClassPanels({ role, userId, classes, widgets, documents }: {
   widgets: ReactNode
   documents?: ReactNode
 }) {
+  const ko = useWorkspaceLanguage() === "ko"
   const preference = `lms:${role}-view:${userId}`
   const [override, setOverride] = useState<boolean>()
   const [open, setOpen] = useState(false)
@@ -63,16 +65,16 @@ export function ClassPanels({ role, userId, classes, widgets, documents }: {
   }, [custom, role])
   return <>
     <div id="classes" tabIndex={-1} className="flex scroll-mt-24 flex-wrap items-center justify-between gap-x-3 gap-y-1">
-      {!custom && <h2 className="text-xl font-semibold">{role === "student" ? "My classes" : "Classes"}</h2>}
+      {!custom && <h2 className="text-xl font-semibold">{role === "student" ? (ko ? "내 강의" : "My classes") : (ko ? "수업" : "Classes")}</h2>}
       <Button type="button" variant="ghost" onClick={switchLayout} className="min-h-11 text-primary">
-        {custom ? <><List />Show class list</> : <><LayoutGrid />My widgets / Customize</>}
+        {custom ? <><List />{ko ? "수업 목록 보기" : "Show class list"}</> : <><LayoutGrid />{ko ? "내 위젯 / 화면 편집" : "My widgets / Customize"}</>}
       </Button>
     </div>
     {custom ? widgets : <>
       {classes}
       {documents && <section className="flex flex-wrap items-center justify-between gap-3">
-        <div><h2 className="text-lg font-semibold">Documents</h2>
-          <p className="text-sm text-muted-foreground">Report cards and transcripts</p></div>
+        <div><h2 className="text-lg font-semibold">{ko ? "성적표와 증명서" : "Documents"}</h2>
+          <p className="text-sm text-muted-foreground">{ko ? "학기 성적표와 누적 성적증명서" : "Report cards and transcripts"}</p></div>
         <Dialog open={open} onOpenChange={next => {
           setOpen(next)
           if (!next && location.hash === "#grade-documents") {
@@ -80,10 +82,10 @@ export function ClassPanels({ role, userId, classes, widgets, documents }: {
           }
         }}>
           <DialogTrigger asChild>
-            <Button variant="outline" size="lg">Request / view documents</Button>
+            <Button variant="outline" size="lg">{ko ? "발급 신청·조회" : "Request / view documents"}</Button>
           </DialogTrigger>
           <DialogContent aria-describedby={undefined} className="sm:max-w-xl">
-            <DialogHeader><DialogTitle>Documents</DialogTitle></DialogHeader>
+            <DialogHeader><DialogTitle>{ko ? "성적표와 증명서" : "Documents"}</DialogTitle></DialogHeader>
             {documents}
           </DialogContent>
         </Dialog>
@@ -97,6 +99,7 @@ export function ClassList({ rows, empty, action }: {
   empty: string
   action?: ReactNode
 }) {
+  const ko = useWorkspaceLanguage() === "ko"
   const params = useSearchParams()
   const [search, setSearch] = useState(params.get("q") ?? "")
   const terms = search.trim().toLowerCase().split(/\s+/)
@@ -108,21 +111,23 @@ export function ClassList({ rows, empty, action }: {
     else url.searchParams.delete("q")
     history.replaceState(null, "", url)
   }
-  return <section className="min-w-0" aria-label="Class list">
+  return <section className="min-w-0" aria-label={ko ? "수업 목록" : "Class list"}>
     {(rows.length > 0 || action) && <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-slate-400 pb-3">
       {rows.length > 0 && <>
         <Input type="search" value={search} onChange={event => filter(event.currentTarget.value)}
-          aria-label="Search classes" placeholder="Search classes" className="max-w-full sm:w-72" />
+          aria-label={ko ? "수업 검색" : "Search classes"} placeholder={ko ? "수업 검색" : "Search classes"} className="max-w-full sm:w-72" />
         <span role="status" className="text-sm text-muted-foreground">
-          {search.trim() ? `${matches.length} of ${rows.length}` : rows.length} {rows.length === 1 ? "class" : "classes"}
+          {ko
+            ? (search.trim() ? `전체 ${rows.length}개 중 ${matches.length}개` : `수업 ${rows.length}개`)
+            : <>{search.trim() ? `${matches.length} of ${rows.length}` : rows.length} {rows.length === 1 ? "class" : "classes"}</>}
         </span>
       </>}
       {action}
     </div>}
     {matches.length ? <ul>{matches.map(row => <li key={row.id} className="min-w-0 border-b py-4">{row.content}</li>)}</ul>
       : <div className="flex flex-wrap items-center gap-3 py-4">
-        <p className="text-muted-foreground">{rows.length ? "No matching classes." : empty}</p>
-        {rows.length > 0 && <Button type="button" variant="outline" onClick={() => filter("")}>Clear search</Button>}
+        <p className="text-muted-foreground">{rows.length ? (ko ? "검색한 수업이 없습니다." : "No matching classes.") : empty}</p>
+        {rows.length > 0 && <Button type="button" variant="outline" onClick={() => filter("")}>{ko ? "검색 초기화" : "Clear search"}</Button>}
       </div>}
   </section>
 }

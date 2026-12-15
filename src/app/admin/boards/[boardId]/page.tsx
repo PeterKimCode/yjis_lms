@@ -28,7 +28,7 @@ export default async function AdminBoardDetailPage({
   const { boardId } = await params
   const query = await searchParams
   const [admin, detail] = await Promise.all([
-    getAcademicSetupOptions(),
+    getAcademicSetupOptions(undefined, "detail"),
     getBoardDetail(boardId, query),
   ])
 

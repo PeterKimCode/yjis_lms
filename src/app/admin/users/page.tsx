@@ -17,6 +17,7 @@ import {
   DeleteStatusBanner,
   matchesSearch,
 } from "@/modules/admin/components"
+import { schoolFilter } from "@/lib/school-workspace"
 import { getAdminData } from "@/modules/admin/data"
 import { ConfirmDeleteForm, ConfirmRemoval } from "@/modules/admin/delete-button"
 import { userListQuery } from "@/modules/admin/user-list-navigation"
@@ -48,6 +49,8 @@ export default async function UsersPage({
   const admin = await getAdminData()
   const params = await searchParams
   const query = userListQuery(params)
+  const focus = await schoolFilter()
+  if (focus) query.set("organizationId",focus)
   const q = query.get("q") ?? ""
   const organizationId = query.get("organizationId") ?? ""
   const role = query.get("role") ?? ""

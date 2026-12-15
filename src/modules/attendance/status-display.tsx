@@ -19,15 +19,17 @@ export const attendanceStyle = {
 } satisfies Record<AttendanceStatus, { icon: typeof Check; surface: string; fill: string }>
 
 export const schoolStatusOrder = ["PRESENT", "LATE", "PENDING", "ABSENT", "EXCUSED"] as const
+export const koreanStatus = { PRESENT: "출석", LATE: "지각", PENDING: "미확인", ABSENT: "결석", EXCUSED: "인정 결석",
+  EARLY_LEAVE: "조퇴", SICK_LEAVE: "병결", OFFICIAL_ABSENCE: "공결" }
 
-export function AttendanceStatusLabel({ status, school = false }: { status: AttendanceStatus; school?: boolean }) {
+export function AttendanceStatusLabel({ status, school = false, ko }: { status: AttendanceStatus; school?: boolean; ko?: boolean }) {
   const Icon = attendanceStyle[status].icon
-  const label = school && status in dailyLabels ? dailyLabels[status as keyof typeof dailyLabels] : attendanceLabels[status]
+  const label = ko ? koreanStatus[status] : school && status in dailyLabels ? dailyLabels[status as keyof typeof dailyLabels] : attendanceLabels[status]
   return <span className="inline-flex items-center gap-1.5"><Icon aria-hidden="true" className="size-4 shrink-0" />{label}</span>
 }
 
-export function AttendanceBadge({ status, school }: { status: AttendanceStatus; school?: boolean }) {
+export function AttendanceBadge({ status, school, ko }: { status: AttendanceStatus; school?: boolean; ko?: boolean }) {
   return <span className={cn("inline-flex w-fit max-w-full rounded-full border px-2.5 py-1 text-xs font-semibold leading-tight", attendanceStyle[status].surface)}>
-    <AttendanceStatusLabel status={status} school={school} />
+    <AttendanceStatusLabel status={status} school={school} ko={ko} />
   </span>
 }

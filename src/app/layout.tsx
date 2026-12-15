@@ -1,3 +1,6 @@
+import { workspaceLanguage } from "@/lib/workspace-language"
+import { cookies } from "next/headers"
+import { WorkspaceLanguageProvider } from "@/components/workspace-preferences"
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { AppNavigation } from "@/components/app-navigation";
@@ -24,28 +27,33 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
   description: "School learning, attendance, grades, and communication workflows",
   icons: {
-    icon: "/icon.svg",
+    icon: "/icon.svg", apple: "/brand/lms-192.png",
   },
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const language = await workspaceLanguage()
+  const size = Number((await cookies()).get("lms-size")?.value)
+  const fontSize = [18,20].includes(size) ? size : 16
   return (
     <html
-      lang="en"
+      lang={language} style={{fontSize}}
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col pb-20 md:pb-0">
         <a className="skip-link" href="#main-content">Skip to content</a>
+        <WorkspaceLanguageProvider value={language}>
         <SessionProvider>
           <AppNavigation />
           <div id="main-content" tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">{children}</div>
           <SiteFooter />
           <ToastProvider />
         </SessionProvider>
+        </WorkspaceLanguageProvider>
       </body>
     </html>
   );

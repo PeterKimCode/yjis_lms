@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="학생과 교직원을 위한 LMS 업무 화면 검토용 예시">
+<title>GTCC · 영지국제학교 LMS 화면 검토</title>
+<link rel="stylesheet" href="tokens.css">
+</head>
+<body>
+<div class="review">
+<label for="role">검토용 예시</label>
+<select id="role"><option value="student">학생</option><option value="admin">슈퍼 관리자</option><option value="school">학교 관리자</option><option value="staff">학사 직원</option><option value="teacher">교수</option><option value="parent">학부모</option><option value="login">로그인</option></select>
+<button id="mobile" aria-pressed="false">모바일 보기</button>
+</div>
+<div id="frame"><header></header>
+<main id="main" tabindex="-1"></main>
+<footer><strong>Learning Management System</strong><br>schoolyoungji@gmail.com<br>© 2026 Youngji International School. All rights reserved.</footer></div>
+<dialog aria-labelledby="dialogTitle"><div id="panel"></div><form method="dialog"><button>닫기</button></form></dialog>
+<noscript>역할별 미리보기를 보려면 브라우저에서 자바스크립트를 켜 주세요.</noscript>
+<script src="icons.js"></script>
+<script src="review.js"></script>
+</body></html>

@@ -8,11 +8,12 @@ import { getPrismaClient } from "@/lib/prisma"
 import { requireAuth } from "@/modules/auth/permissions"
 import {
   archiveNotification,
+  restoreNotification,
   markAllNotificationsRead,
   markNotificationRead,
   markNotificationUnread,
 } from "@/modules/notifications/service"
-import type { NotificationActionState } from "@/modules/notifications/types"
+import type { ArchiveState, NotificationActionState } from "@/modules/notifications/types"
 
 const notificationSchema = z.object({
   notificationId: z.string().min(1),
@@ -32,11 +33,19 @@ export async function markNotificationUnreadAction(formData: FormData) {
   revalidateNotifications()
 }
 
-export async function archiveNotificationAction(formData: FormData) {
+export async function archiveNotificationAction(_: ArchiveState, formData: FormData): Promise<ArchiveState> {
   const user = await requireAuth()
-  const data = notificationSchema.parse(Object.fromEntries(formData.entries()))
-  await archiveNotification(data.notificationId, user.id)
+  const restore = formData.has("restore")
+  const id = formData.get(restore ? "restore" : "archive")
+  if (typeof id !== "string" || !id || id.length > 128) return { changed: "failed" }
+  const change = restore ? restoreNotification : archiveNotification
+  try {
+    if (!(await change(id, user.id)).count) return { changed: "failed" }
+  } catch {
+    return { changed: "failed" }
+  }
   revalidateNotifications()
+  return { changed: restore ? "restore" : "archive", id }
 }
 
 export async function openNotificationAction(formData: FormData) {

@@ -152,8 +152,15 @@ export async function markAllNotificationsRead(userId: string) {
 
 export async function archiveNotification(notificationId: string, userId: string) {
   return getPrismaClient().notification.updateMany({
-    where: { id: notificationId, userId },
+    where: { id: notificationId, userId, archivedAt: null },
     data: { archivedAt: new Date() },
+  })
+}
+
+export async function restoreNotification(notificationId: string, userId: string) {
+  return getPrismaClient().notification.updateMany({
+    where: { id: notificationId, userId, archivedAt: { not: null } },
+    data: { archivedAt: null },
   })
 }
 

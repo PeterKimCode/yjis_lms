@@ -1,5 +1,6 @@
 import { Switch } from "@/components/ui/switch"
 import Link from "next/link"
+import { schoolFilter } from "@/lib/school-workspace"
 import { UserRole } from "@prisma/client"
 import { requireAnyRole } from "@/modules/auth/permissions"
 import { getPrismaClient } from "@/lib/prisma"
@@ -15,7 +16,8 @@ export default async function LoginNoticesPage({ searchParams }: { searchParams:
   const params = await searchParams
   const user = await requireAnyRole([UserRole.SCHOOL_ADMIN, UserRole.SUPER_ADMIN]), prisma = getPrismaClient()
   const superAdmin = user.roleAssignments.some(a => a.role === UserRole.SUPER_ADMIN)
-  const organizations = await prisma.organization.findMany({ where: superAdmin ? {} : { id: { in: user.roleAssignments.filter(a => canPublishNotice([a], a.organizationId)).map(a => a.organizationId) } }, select: { id: true, name: true, timezone: true, showOnLogin: true }, orderBy: { name: "asc" } })
+  const selectedSchool=await schoolFilter()
+  const organizations = await prisma.organization.findMany({ where: superAdmin ? {id:selectedSchool} : { id: { in: user.roleAssignments.filter(a => canPublishNotice([a], a.organizationId)).map(a => a.organizationId) } }, select: { id: true, name: true, timezone: true, showOnLogin: true }, orderBy: { name: "asc" } })
   const notices = await prisma.loginNotice.findMany({ where: { organizationId: { in: organizations.map(o => o.id) } }, orderBy: { createdAt: "desc" } })
   const selected = organizations.find(o => o.id === params.organization) ?? organizations[0]
   const selectedNotices = notices.filter(n => n.organizationId === selected?.id)

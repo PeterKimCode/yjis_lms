@@ -1,5 +1,6 @@
 "use client"
 
+import { useMenuText } from "@/components/workspace-preferences"
 import type React from "react"
 import { useEffect, useState } from "react"
 import { getCsrfToken, signOut, useSession } from "next-auth/react"
@@ -17,6 +18,7 @@ export function LogoutButton({
   size?: React.ComponentProps<typeof Button>["size"]
   compact?: boolean
 }) {
+  const label = useMenuText()("Logout")
   const [isSubmitting, setIsSubmitting] = useState(false)
   const { data: session } = useSession()
   const [csrfToken, setCsrfToken] = useState("")
@@ -50,11 +52,11 @@ export function LogoutButton({
         variant="outline"
         size={size}
         disabled={isSubmitting}
-        aria-label={isSubmitting ? "Signing out..." : "Logout"}
-        title={compact ? "Logout" : undefined}
+        aria-label={isSubmitting ? "Signing out..." : label}
+        title={compact ? label : undefined}
       >
         <LogOut />
-        <span className={compact ? "sr-only" : ""}>{isSubmitting ? "Signing out..." : "Logout"}</span>
+        <span className={compact ? "sr-only" : ""}>{isSubmitting ? "Signing out..." : label}</span>
       </Button>
     </form>
   )

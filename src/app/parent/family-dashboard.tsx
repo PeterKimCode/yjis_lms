@@ -1,6 +1,7 @@
 import Link from "next/link"
-import { notFound } from "next/navigation"
-import { schoolTime } from "@/modules/attendance/school-rules"
+import StudentNotFound from "./students/[studentId]/not-found"
+import { workspaceLanguage } from "@/lib/workspace-language"
+import { childSummaries } from "./child-summaries"
 import { BentoGrid } from "@/modules/dashboards/bento-grid"
 import { DashboardPage, MetricCard, OpenButton, SimpleTable, TableCell, TableRow } from "@/modules/dashboards/components"
 import { getParentStudentDetail, getParentStudents } from "@/modules/dashboards/data"
@@ -14,27 +15,32 @@ export async function FamilyDashboard({ studentId, classId }: { studentId?: stri
   const selected = studentId
     ? relations.find(item => item.studentId === studentId)
     : relations.find(item => item.isPrimary) ?? relations[0]
-  if (studentId && !selected) notFound()
+  // This view has already streamed its shell. Keep inaccessible and unknown
+  // students indistinguishable and never request details for either.
+  if (studentId && !selected) return <StudentNotFound />
 
-  const [student, unreadMessages, unreadNotifications] = await Promise.all([
+  const [student, unreadMessages, unreadNotifications, language] = await Promise.all([
     selected ? getParentStudentDetail(user.id, selected.studentId) : null,
     getUnreadMessageCountForCurrentUser(),
     getUnreadNotificationCount(user.id),
+    workspaceLanguage(),
   ])
-  if (selected && !student) notFound()
+  if (selected && !student) return <StudentNotFound />
+  const ko = language === "ko"
+  const now = new Date()
+  const summaries = student ? await childSummaries(user.id, relations.map(item => item.studentId), student, now) : []
 
   return (
     <DashboardPage
-      title="Family overview"
-      description="Attendance, assignments and messages for your linked students."
-      actions={student && <span className="text-muted-foreground">{schoolTime(new Date(), student.organization.timezone).date}</span>}
+      title={ko ? "우리 아이 학교생활" : "Family overview"}
+      description={ko ? "자녀별 등교와 과제, 시험 일정을 확인하세요." : "Attendance, assignments and messages for your linked students."}
       tone="parent"
     >
       {student ? <>
-        <ChildTabs studentId={student.id} students={relations.map(item => item.student)} />
-        <FamilyOverview student={student} preferredClass={classId} />
+        <ChildTabs studentId={student.id} students={summaries} ko={ko} />
+        <FamilyOverview student={student} preferredClass={classId} now={now} />
         <FamilyRecords student={student} />
-      </> : <p>No linked students yet. Please contact your school to link a student.</p>}
+      </> : <p>{ko ? "연결된 학생이 없습니다. 학교에 자녀 연결을 요청하세요." : "No linked students yet. Please contact your school to link a student."}</p>}
       <div id="family" className="scroll-mt-24">
         <BentoGrid title="Family tools · all students" storageKey={`${user.id}:parent`} widgets={[
           { id: "student-list", title: "Linked students", w: 12, h: 9, minW: 6, content: <ParentStudentsTable relations={relations} /> },

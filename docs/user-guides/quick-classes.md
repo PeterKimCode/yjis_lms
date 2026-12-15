@@ -41,6 +41,14 @@
 
 ![상담심리학 검색 결과에서 설정을 바꾸는 Manage와 학생을 등록하는 Enroll students가 보이는 모습](quick-classes/list.png)
 
+## 엑셀이나 학급 명단을 이용할 때
+
+1. **Classes → Enroll students → Bulk enrollment**를 누릅니다. 같은 학교와 캠퍼스의 수업은 10개까지 함께 선택할 수 있습니다.
+2. **Grade or homeroom**에서 학년 또는 반을 고릅니다. 엑셀을 사용한다면 **Paste from Excel**에서 이름·로그인 아이디·학번 순서로 열을 복사해 붙여넣습니다. 기존 학생은 학번만 한 줄에 하나씩 적어도 됩니다. 한 번에 100명까지 검토합니다.
+3. 명단에 새 학생이 있으면 **Create accounts for new students**도 켭니다. **Preview enrollment**에서 학생마다 등록 가능한 수업과 제외 사유를 확인합니다.
+4. 대상 인원을 확인하고 **Enroll**을 누릅니다. 명단이나 정원이 달라지면 다시 미리보기를 열어 확인합니다. 다른 학교·캠퍼스 학생은 아래 Super Admin 절차를 사용합니다.
+5. 새 학생은 **Users**에서 이름을 선택하고 본인 확인 후 **Issue password setup code**로 개별 코드를 발급합니다. 학생은 15분 안에 로그인 화면의 **Forgot password?**를 눌러 첫 비밀번호를 정합니다. 코드를 단체 공지에 올리지 마세요.
+
 ## 이미 계정이 있는 학생 두 명을 등록합니다
 
 1. **Available students(등록 가능한 학생)**에서 학생 이름, 로그인 ID 또는 학번을 검색하세요.

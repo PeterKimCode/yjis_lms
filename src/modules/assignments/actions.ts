@@ -467,6 +467,10 @@ export async function gradeSubmission(
   if (typeof expected === "string" && expected !== (submission.submittedAt?.toISOString() ?? "")) {
     return { ok: false, message: "The student resubmitted. Reopen the submission before grading." }
   }
+  const gradedAt = formData.get("gradedAt")
+  if (gradedAt !== null && gradedAt !== (submission.gradedAt?.toISOString() ?? "")) {
+    return { ok: false, message: "The grade changed. Reopen the submission to review the saved grade." }
+  }
   const { assignment } = submission
   const late = assignment.dueAt && submission.submittedAt && submission.submittedAt > assignment.dueAt
   const rawScore = new Prisma.Decimal(parsed.data.score)
@@ -476,7 +480,7 @@ export async function gradeSubmission(
     score = rawScore.mul(100 - policy.latePenaltyPercent).div(100).toDecimalPlaces(2)
   }
   const saved = await prisma.assignmentSubmission.updateMany({
-    where: { id: submission.id, submittedAt: submission.submittedAt },
+    where: { id: submission.id, submittedAt: submission.submittedAt, gradedAt: submission.gradedAt },
     data: {
       score,
       feedback: parsed.data.feedback,
@@ -484,7 +488,7 @@ export async function gradeSubmission(
       gradedAt: new Date(),
     },
   })
-  if (!saved.count) return { ok: false, message: "The student resubmitted. Reopen the submission before grading." }
+  if (!saved.count) return { ok: false, message: "The submission or grade changed. Reopen it before grading." }
 
   await Promise.all([
     createNotification({
@@ -507,6 +511,7 @@ export async function gradeSubmission(
   ])
 
   revalidatePath(`/instructor/classes/${submission.assignment.classSectionId}`)
+  revalidatePath("/instructor")
   revalidatePath(`/student/classes/${submission.assignment.classSectionId}`)
   return { ok: true, message: "Submission graded." }
 }

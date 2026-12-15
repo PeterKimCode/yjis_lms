@@ -1,4 +1,5 @@
 import { HelpTooltip } from "@/components/help-tooltip"
+import { schoolFilter } from "@/lib/school-workspace"
 import Link from "next/link"
 
 import { Button } from "@/components/ui/button"
@@ -32,7 +33,8 @@ export default async function AdminFilesPage({
   const admin = await requireAdmin()
   const canSeeAllFiles = isSuperAdmin(admin)
 
-  const { deleteError, deleteSuccess, organizationId = "", q = "" } = await searchParams
+  const { deleteError, deleteSuccess, organizationId:requested, q = "" } = await searchParams
+  const organizationId=await schoolFilter() || requested || ""
   const query = q.trim()
   const scopedWhere = getScopedWhereForAdmin(admin)
   const searchWhere = query

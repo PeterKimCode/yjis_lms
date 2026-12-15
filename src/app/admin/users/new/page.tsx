@@ -1,3 +1,4 @@
+import { schoolFilter } from "@/lib/school-workspace"
 import { notFound } from "next/navigation"
 
 import { getUserCreationOptions } from "@/modules/admin/quick-enrollment-data"
@@ -11,6 +12,8 @@ export default async function CreateUserPage({ searchParams }: { searchParams: P
   const [options, params] = await Promise.all([getUserCreationOptions("users"), searchParams])
   if (!options) notFound()
   const query = userListQuery(params)
+  const focus = await schoolFilter()
+  if (focus) query.set("organizationId",focus)
   return (
     <UserCreationForm
       options={options}

@@ -1,4 +1,5 @@
 import Link from "next/link"
+import { schoolFilter } from "@/lib/school-workspace"
 import { notFound } from "next/navigation"
 import type { Prisma } from "@prisma/client"
 import { Button } from "@/components/ui/button"
@@ -61,7 +62,8 @@ export default async function GradesDocumentsPage({
 
 async function TermGrades({ admin, filters }: { admin: Admin; filters: Filters }) {
   const prisma = getPrismaClient()
-  const scope = reviewScope(admin.roleAssignments)
+  const organizationId=await schoolFilter()
+  const scope = {AND:[reviewScope(admin.roleAssignments), organizationId ? {organizationId}:{}]}
   const [years, terms, campuses] = await Promise.all([
     prisma.academicYear.findMany({
       where: { classSections: { some: scope } },
@@ -194,7 +196,8 @@ async function DocumentRequests({ admin, filters }: { admin: Admin; filters: Fil
   const prisma = getPrismaClient()
   const status = statuses.find((option) => option === filters.status) ?? "PENDING"
   const list = `${base}?tab=requests&status=${status}`
-  const scope = issuanceScope(admin.roleAssignments)
+  const organizationId=await schoolFilter()
+  const scope = {AND:[issuanceScope(admin.roleAssignments), organizationId ? {organizationId}:{}]}
   if (filters.requestId) {
     const request = await prisma.gradeDocumentRequest.findFirst({
       where: { id: filters.requestId, student: scope },

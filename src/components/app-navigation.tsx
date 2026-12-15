@@ -1,3 +1,9 @@
+import { schoolFilter } from "@/lib/school-workspace"
+import { cookies } from "next/headers"
+import { WorkspaceTools } from "@/modules/workspace-tools/workspace-tools"
+import { WorkspacePreferences, MenuText } from "./workspace-preferences"
+import { SchoolPicker } from "./school-picker"
+import { getCurrentUser } from "@/modules/auth/permissions"
 import Image from "next/image"
 import Link from "next/link"
 import { NavigationVisibility } from "@/components/navigation-visibility"
@@ -32,25 +38,33 @@ export async function AppNavigation() {
     : "/"
   const headerTitle = headerUser?.organization?.name ?? "Learning Management System"
 
+  const active = session?.user && roleSummary.includes("SUPER_ADMIN") ? await getCurrentUser() : null
+  const superUser=active?.roleAssignments.some(r=>r.role==="SUPER_ADMIN")
+  const schools=superUser?await getPrismaClient().organization.findMany({select:{id:true,name:true},orderBy:{name:"asc"}}):[]
+  const selected=superUser?await schoolFilter():undefined
+  const initialSize=Number((await cookies()).get("lms-size")?.value) || 16
   const logoId = headerUser?.organization?.logoFileAssetId
 
   return (
     <NavigationVisibility>
-      <header className="sticky top-0 z-40 flex h-16 items-center border-b bg-white lg:h-[68px]">
-        <div className="flex w-full items-center justify-between gap-1 px-2 sm:gap-3 sm:px-6">
+      <header className="sticky top-0 z-40 flex min-h-16 items-center border-b bg-white lg:min-h-[68px]">
+        <div className="flex w-full items-center justify-between gap-1 px-2 max-[520px]:flex-wrap sm:gap-3 sm:px-6">
           {session?.user && <div id="workspace-menu" className="shrink-0 empty:hidden lg:hidden" />}
-          <Link href={dashboardHref} title={headerTitle} className="flex min-w-0 flex-1 items-center gap-2 rounded-md sm:gap-3">
+          {schools.length>0 && <SchoolPicker schools={schools} selected={selected}/>}
+          <Link href={dashboardHref} title={headerTitle} aria-label={headerTitle} className="flex min-h-16 min-w-0 flex-1 items-center gap-2 rounded-md sm:gap-3 min-[520px]:[form+&]:hidden">
             <Image src={logoId ? `/api/files/${logoId}/download?disposition=inline&thumbnail=1` : "/icon.svg"}
               alt="" width={40} height={40} unoptimized className="size-8 shrink-0 object-contain sm:size-10" />
-            <span className="line-clamp-3 min-w-0 text-sm font-semibold leading-tight [overflow-wrap:anywhere] min-[375px]:text-base sm:line-clamp-2 lg:text-[19px]">
+            <span className="line-clamp-3 min-w-0 text-sm max-[520px]:hidden font-semibold leading-tight [overflow-wrap:anywhere] min-[375px]:text-base sm:line-clamp-2 lg:text-[19px]">
               {headerTitle}
             </span>
-            {headerUser?.organization && <span className="hidden shrink-0 border-l pl-3 text-[15px] text-muted-foreground xl:block">Learning Management System</span>}
+            {headerUser?.organization && <span className="hidden shrink-0 border-l pl-3 text-[15px] text-muted-foreground 2xl:block">Learning Management System</span>}
           </Link>
           <nav aria-label="Account navigation" className="flex shrink-0 items-center sm:gap-2">
             {session?.user ? (
               <>
-                <div className="hidden md:block"><SessionCountdown compact /></div>
+                <WorkspaceTools userId={session.user.id} organizationId={selected} />
+                <WorkspacePreferences initialSize={initialSize} />
+                <div className="hidden lg:block"><SessionCountdown compact userId={session.user.id} /></div>
                 <Button
                   asChild
                   className="relative hidden size-11 md:inline-flex"
@@ -65,7 +79,7 @@ export async function AppNavigation() {
                 </Button>
                 <Button
                   asChild
-                  className="relative size-11"
+                  className="relative size-11 max-[420px]:hidden"
                   size="icon"
                   variant="ghost"
                 >
@@ -113,6 +127,7 @@ export async function AppNavigation() {
               </>
             )}
           </nav>
+          {session?.user && <span className="order-last w-full px-2 pb-2.5 text-sm font-medium wrap-anywhere min-[520px]:hidden [form~&]:hidden">{headerTitle}</span>}
         </div>
       </header>
       {session?.user ? (
@@ -205,7 +220,7 @@ function MobileNavLink({
       href={href}
     >
       <span className="[&_svg]:size-5">{icon}</span>
-      <span className="truncate">{label}</span>
+      <span className="truncate"><MenuText label={label}/></span>
       {badge ? (
         <span className="absolute right-1 top-0 flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] leading-4 text-primary-foreground">
           {badge > 99 ? "99+" : badge}

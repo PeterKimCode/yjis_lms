@@ -1,0 +1,87 @@
+/* Hallmark · v2.0.0 · surface: absolute · copy: verbatim · shape: app screen · genre: modern-minimal · theme: project Sunlit Studio · signature: lesson return point and school QR */
+/* Hallmark · pre-emit critique: P5 H4 E4 S4 R5 V4 · weakest: H, grouped the next lesson with its saved position and separated school check-in */
+/* Hallmark · waive 7b · surface: absolute, white paper · LMS keeps the approved white workspace background. */
+/* Hallmark · dismissed 19 · Youngji International School requires this footer verbatim. */
+:root{--ink:#2f3a3f;--accent:#8d472f;--paper:#fff;--muted:#53616a;--beige:#fbf4e5;--gold:#e9b97a;--rule:#d7dde2;--line:#b8c2ca;--success:#166141;--error:#a5352c;--dim:#2f3a3f70;--bg:#eff2f3;--font:'Malgun Gothic','Apple SD Gothic Neo','Noto Sans KR',system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0}
+html,body{overflow-x:clip}
+body{margin:0;background:var(--bg);font:1rem/1.6 var(--font);color:var(--ink);word-break:keep-all;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+button,input,select,textarea{font:inherit;color:inherit;padding:8px 16px;border:1px solid var(--line);min-height:44px;border-radius:8px;background:var(--paper);max-width:100%}
+button{display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;font-weight:600;line-height:1.4}
+button:active{border-color:var(--ink)}button:disabled,input:disabled{cursor:not-allowed;background:var(--bg)}button:hover{background:var(--beige);border-color:var(--accent)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+button[aria-pressed=true],.primary{background:var(--gold);border-color:var(--gold)}
+.primary:hover{background:var(--gold);border-color:var(--ink)}
+.review,header,.line,.actions,.school,.nav,.label,.menuButton{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.review{padding:8px 4%;justify-content:center;gap:8px;font-size:.875rem}
+.review button,.review select{padding:4px 8px}
+#frame{background:var(--paper);margin:auto;container-type:inline-size;min-height:90vh}
+#frame.phone{max-width:390px}
+header{padding:16px max(4%,calc((100% - 1120px)/2));border-block:1px solid var(--rule);justify-content:space-between}
+header .school{font-size:1.125rem;font-weight:600;flex:1;flex-wrap:nowrap}
+header img{width:40px;height:40px}
+main{width:min(92%,1120px);margin:0 auto;padding:36px 0 64px;min-height:72vh}
+footer{background:var(--ink);color:var(--paper);padding:28px max(4%,calc((100% - 1120px)/2));font-size:.875rem}
+footer strong{font-size:1rem}
+h1,h2,h3,p{margin:0}
+h1,h2,h3{line-height:1.35;font-weight:600;overflow-wrap:break-word;text-wrap:balance}
+h1{font-size:1.75em}
+h2{font-size:1.25em}
+h3{font-size:1.125em}
+p,.sub{color:var(--muted)}
+.sub{font-size:.94em}
+.line{justify-content:space-between}
+section{margin-top:32px}
+section>h2{margin-bottom:16px}
+.feature{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);column-gap:32px;align-items:center;background:var(--beige);padding:28px 32px;border-radius:12px;margin-top:24px}
+.feature h2{font-size:1.4em;margin-bottom:8px}
+.feature .primary{font-size:1.15em;min-height:56px}
+.feature>div:last-child{display:grid;gap:12px}
+progress{width:100%;height:10px;border:0;display:block;accent-color:var(--accent);margin:16px 0 8px}
+progress::-webkit-progress-bar{background:var(--rule);border-radius:4px}
+progress::-webkit-progress-value{background:var(--accent);border-radius:4px}
+.shortcuts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:20px}
+.menuButton{min-height:80px;font-size:1.125em;justify-content:flex-start;padding:16px 20px;text-align:left;flex-wrap:nowrap}
+.menuButton svg,.label svg{color:var(--accent)}
+.menuButton svg{width:28px;height:28px}
+svg{width:22px;height:22px;flex:none}
+.row{padding:16px 0;border-bottom:1px solid var(--rule)}
+.row:first-of-type{border-top:1px solid var(--rule)}
+.actions{gap:8px}
+.group{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px}
+.good{font-weight:600;color:var(--success)}
+.problem{font-weight:600;color:var(--error)}
+.grid{display:grid;gap:16px}
+.grid label{display:grid;gap:4px}
+table{border-collapse:collapse;width:100%;text-align:left}
+td,th{padding:16px 12px;border-bottom:1px solid var(--rule)}
+th{font-weight:600;background:var(--beige)}
+dialog{width:min(94%,540px);border:1px solid var(--rule);padding:24px;color:var(--ink);border-radius:12px;max-height:92dvh}
+dialog::backdrop{background:var(--dim)}
+#panel{display:grid;gap:16px}
+dialog form{margin-top:20px;display:flex;justify-content:end;border-top:1px solid var(--rule);padding-top:16px}
+#panel img{width:min(100%,220px);margin:auto}
+@container(max-width:800px){
+ .feature,.group{grid-template-columns:1fr;row-gap:20px}
+ .shortcuts{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .group{gap:0}
+ header{gap:12px}
+ .school{min-width:100%}
+ main{padding-top:24px}
+}
+@container(max-width:560px){
+ h1{font-size:1.43em}
+ .feature{padding:20px;margin-top:16px}
+ .feature h2{font-size:1.24em}
+ .menuButton{font-size:1em;display:grid;min-height:96px;gap:8px;padding:12px}
+ .menuButton svg{width:24px;height:24px}
+ .nav,.shortcuts,.actions{gap:8px}
+ .nav button,.actions button{padding:8px 8px}
+ thead{display:none}
+ tr{display:block;padding:12px 0;border-top:1px solid var(--rule)}
+ td{display:inline-block;padding:4px 8px 4px 0;border:none}
+ td:first-child,td:last-child{display:block}
+ td[data-name]::before{content:attr(data-name) " ";color:var(--muted)}
+ .row{gap:8px}
+}
+@media(max-width:380px){.review{padding-inline:4px;font-size:.8rem}dialog{padding:16px}}

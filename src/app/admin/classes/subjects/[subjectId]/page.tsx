@@ -20,7 +20,8 @@ export async function generateMetadata({ params }: Props) {
 }
 
 export default async function SubjectPage({ params, searchParams }: Props) {
-  const [{ subjectId }, query, data] = await Promise.all([params, searchParams, getAdminData()])
+  const { subjectId } = await params
+  const [query, data] = await Promise.all([searchParams, getAdminData(subjectId === "new" ? "list" : "detail")])
   const db = getPrismaClient()
   const [course, departments] = await Promise.all([
     subjectId === "new" ? null : db.course.findFirst({
@@ -32,7 +33,7 @@ export default async function SubjectPage({ params, searchParams }: Props) {
       },
     }),
     db.department.findMany({
-      where: getDepartmentWhereForAdmin(data.user),
+      where: data.focus ? { organizationId: data.focus } : getDepartmentWhereForAdmin(data.user),
       select: { id: true, name: true, organizationId: true, campusId: true },
       orderBy: { name: "asc" },
     }),

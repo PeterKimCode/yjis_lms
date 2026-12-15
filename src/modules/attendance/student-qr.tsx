@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
+import { useWorkspaceLanguage } from "@/components/workspace-preferences"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { getStudentAttendanceQr } from "./smart-actions"
@@ -23,17 +24,20 @@ export function StudentQrRefresh({ label = "Refresh sessions" }: { label?: strin
 
 export function StudentAttendanceQr({
   sessionId,
+  autoShow = false,
   issueAction = getStudentAttendanceQr,
   verifiedMessage = "Check-in verified. Your teacher will publish the final result.",
   prompt = "Show this screen to your teacher. The QR changes every 12 seconds.",
 }: {
   sessionId: string
+  autoShow?: boolean
   issueAction?: typeof getStudentAttendanceQr
   verifiedMessage?: string
   prompt?: string
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
-  const [active, setActive] = useState(false)
+  const ko=useWorkspaceLanguage()==="ko"
+  const [active, setActive] = useState(autoShow)
   const [ready, setReady] = useState(false)
   const [message, setMessage] = useState("")
   const [checkedIn, setCheckedIn] = useState(false)
@@ -113,17 +117,17 @@ export function StudentAttendanceQr({
 
   return (
     <div className="space-y-3">
-      {!active ? <Button onClick={() => setActive(true)}>Show my QR</Button> : null}
+      {!active ? <Button onClick={() => setActive(true)}>{ko?"내 QR 보여주기":"Show my QR"}</Button> : null}
       {active && !checkedIn ? (
         <div className="mx-auto w-full max-w-72 rounded-lg border bg-white p-2" hidden={!ready}>
           <canvas ref={canvas} role="img" aria-label="Rotating attendance QR code" className="mx-auto h-auto w-full" />
         </div>
       ) : null}
       <p className="text-sm" role="status">{message}</p>
-      {active && !checkedIn && !ready && !message ? <p className="text-sm">Loading your QR…</p> : null}
+      {active && !checkedIn && !ready && !message ? <p className="text-sm">{ko?"QR 불러오는 중…":"Loading your QR…"}</p> : null}
       {ready ? <p className="text-center text-sm">{prompt}</p> : null}
       {active && !checkedIn ? (
-        <Button variant="outline" onClick={() => { setActive(false); setReady(false); setMessage("") }}>Hide QR</Button>
+        <Button variant="outline" onClick={() => { setActive(false); setReady(false); setMessage("") }}>{ko?"QR 숨기기":"Hide QR"}</Button>
       ) : null}
     </div>
   )
