@@ -36,7 +36,7 @@
 
 [화면을 보며 수업 개설과 수강 등록 따라 하기](docs/user-guides/quick-classes.md)
 
-- **Super Admin**은 **Classes → Create class**에서 학과·과목·학기·담당 교수를 한 번에 지정합니다. 기존 과목을 다시 쓸 수 있습니다.
+- **Super Admin**은 **Classes → Create class**에서 학과·과목·학기·담당 교수를 한 번에 지정합니다. 학교·캠퍼스·학과·과목명이 모두 같을 때 기존 과목을 사용합니다. 학과가 다르면 같은 이름으로 별도 과목을 만들 수 있습니다. 교수 목록에는 해당 캠퍼스와 학교 전체에 배정된 활성 교수가 표시됩니다.
 - **Super Admin**만 **Classes → Enroll students → Other campuses & schools**에서 소속이 다른 학생을 찾고 **Review**로 확인할 수 있습니다. 같은 학교는 **Change campus & enroll**로 실제 소속 캠퍼스를 바꾸며, 타 학교는 **Enroll in this class**로 기존 학교와 캠퍼스를 유지한 채 이 수업에만 등록합니다. **Manage → Enroll student**에도 같은 버튼이 있습니다.
 - **School Admin**은 **Classes**에서 교수나 과목을 찾아 **Enroll students**로 여러 학생을 등록합니다. 계정이 없는 학생은 이 화면에서 **New student → Create & enroll**을 누릅니다. 학생이 목록에 없으면 소속 학교와 캠퍼스, 기존 등록 이력, 대기 중인 신청을 확인하세요.
 - **Users → Create user**에서 역할을 선택합니다. **Student**를 선택하면 학번·학년·반과 수업을 함께 지정할 수 있습니다. 수업을 **Account only**로 두면 학생 계정만 만듭니다.

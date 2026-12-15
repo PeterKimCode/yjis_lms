@@ -10,6 +10,7 @@ import {
   getOrganizationWhereForAdmin, isSuperAdmin, requireAdmin,
 } from "./access"
 import { canAccessAdminScope } from "./scope-rules"
+import { matchesInstructorCampus } from "./instructor-scope"
 import { getSelectableUserRoles } from "./role-options"
 import type {
   QuickClass,
@@ -97,8 +98,7 @@ function eligibleInstructors({ organizationId, campusId, instructors }: Teaching
     return instructor.roleAssignments.some(role =>
       role.organizationId === organizationId &&
       (!role.startsAt || role.startsAt <= now) && (!role.endsAt || role.endsAt > now) &&
-      (!campusId || role.campusId === campusId ||
-        (!role.campusId && profile?.organizationId === organizationId && profile.campusId === campusId))
+      matchesInstructorCampus({ organizationId, campusId }, role.campusId, profile)
     )
   })
 }
@@ -110,6 +110,7 @@ export function hasQuickInstructor(section: TeachingSection) {
 export const quickClassSelect = {
   id: true, name: true, sectionCode: true, organizationId: true, campusId: true, capacity: true,
   organization: { select: { name: true } },
+  course: { select: { department: { select: { name: true } } } },
   campus: { select: { name: true } },
   academicYear: { select: { name: true } },
   term: { select: { name: true } },
@@ -126,6 +127,7 @@ export function toQuickClass(row: Prisma.ClassSectionGetPayload<{ select: typeof
     organizationName: row.organization.name,
     campusId: row.campusId,
     campusName: row.campus?.name ?? "Organization-wide",
+    department: row.course.department?.name,
     term: [row.academicYear.name, row.term?.name].filter(Boolean).join(" · "),
     instructor: eligibleInstructors(row).map(item => item.instructor.name).join(", "),
     capacity: row.capacity,

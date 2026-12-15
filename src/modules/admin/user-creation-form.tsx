@@ -234,7 +234,7 @@ export function UserCreationForm({ options, navigation, initialOrganizationId, u
                     <option value="">Account only</option>
                     {available.map(item => (
                       <option key={item.id} value={item.id} disabled={isFull(item)}>
-                        {item.name} / {item.instructor} / {item.term}{isFull(item) ? " (full)" : ""}
+                        {[item.name, item.department, item.instructor, item.term].filter(Boolean).join(" / ")}{isFull(item) ? " (full)" : ""}
                       </option>
                     ))}
                   </select>
@@ -268,7 +268,7 @@ export function UserCreationForm({ options, navigation, initialOrganizationId, u
               <div className="flex justify-between gap-2 py-3"><dt className="text-sm text-muted-foreground">Status</dt><dd className="font-medium">{active ? "Active" : "Inactive"}</dd></div>
               {isStudent && !section && <div className="pt-3"><dt className="text-sm text-muted-foreground">Class</dt>
                 <dd className="font-medium">{target?.name ?? "Account only"}</dd>
-                {target && <dd className="mt-1 text-sm">{target.instructor} · {target.term}</dd>}
+                {target && <dd className="mt-1 text-sm">{[target.department, target.instructor, target.term].filter(Boolean).join(" · ")}</dd>}
               </div>}
             </dl>
           </section>

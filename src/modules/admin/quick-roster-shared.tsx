@@ -54,7 +54,7 @@ export function RosterContext({ section }: { section: QuickClass }) {
       <span className="flex min-w-0 items-center gap-2">
         <UserRound className="size-4 shrink-0" aria-hidden />{section.instructor}
       </span>
-      <span className="text-sm text-muted-foreground">{section.term}</span>
+      <span className="text-sm text-muted-foreground">{[section.department, section.term].filter(Boolean).join(" · ")}</span>
       <strong className="sm:ml-auto">{section.enrolled}{section.capacity !== null && ` / ${section.capacity}`} enrolled</strong>
     </section>
   )

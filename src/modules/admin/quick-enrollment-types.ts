@@ -14,6 +14,7 @@ export type QuickClass = {
   organizationName: string
   campusId: string | null
   campusName: string
+  department?: string
   term: string
   instructor: string
   capacity: number | null

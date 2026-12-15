@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { createQuickClass } from "./quick-class-create-actions"
 import type { ClassSetup } from "./quick-class-create-data"
-import { campusOptions, normalized, sectionOptions } from "./quick-class-create-rules"
+import { campusOptions, normalized, sectionOptions, subjectOptions } from "./quick-class-create-rules"
 
 const control = "h-12 w-full min-w-0 rounded-[7px] border border-input bg-white px-3 text-base font-normal disabled:bg-muted disabled:text-muted-foreground"
 const label = "grid min-w-0 gap-1.5 text-[15px] font-semibold"
@@ -56,7 +56,7 @@ export function QuickClassForm({ setup, schools, initialCampus, initialSubject, 
   schools: { id: string; name: string; slug: string }[]
   initialCampus?: string
   initialSubject?: ClassSetup["courses"][number]
-  copy?: { name: string; instructorId: string; termId: string; capacity: number | null; mode: DeliveryMode }
+  copy?: { id: string; name: string; instructorId: string; termId: string; capacity: number | null; mode: DeliveryMode }
   cancelHref: string
 }) {
   const router = useRouter()
@@ -69,39 +69,38 @@ export function QuickClassForm({ setup, schools, initialCampus, initialSubject, 
     return setup.campuses.length === 1 ? setup.campuses[0].id : setup.campuses.length ? "" : "all"
   })
   const [subject, setSubject] = useState(initialSubject?.title ?? "")
-  const [department, setDepartment] = useState("")
+  const [department, setDepartment] = useState(() =>
+    setup.departments.find(d => d.id === initialSubject?.departmentId)?.name ?? "")
   const [teacher, setTeacher] = useState(copy?.instructorId ?? "")
   const [termChoice, setTermChoice] = useState<string | null>(copy?.termId ?? null)
   const [courseChoice, setCourseChoice] = useState(initialSubject?.id ?? "")
-  const [departmentChoice, setDepartmentChoice] = useState("")
+  const [departmentChoice, setDepartmentChoice] = useState(initialSubject?.departmentId ?? "")
   const [options, setOptions] = useState<Options>(copy
     ? { code: "", capacity: copy.capacity?.toString() ?? "", mode: copy.mode }
     : defaults)
   const [optionsOpen, setOptionsOpen] = useState(false)
   const [additional, setAdditional] = useState(false)
-  const { instructors, terms, departments, courses, sections } = campusOptions(setup, campus === "all" ? null : campus)
+  const campusId = campus === "all" ? null : campus
+  const { instructors, terms, departments, courses, sections } = campusOptions(setup, campusId)
   const current = terms.filter(t => t.current)
   const termId = termChoice ?? (current.length === 1 ? current[0].id : "")
   const term = terms.find(t => t.id === termId)
   const teacherRecord = instructors.find(i => i.id === teacher)
-  const matches = courses.filter(c => normalized(c.title) === normalized(subject))
-  const candidate = matches.length === 1 ? matches[0] : matches.find(c => c.id === courseChoice)
-  const courseDepartment = departments.find(d => d.id === candidate?.departmentId)
   const matchingDepartments = departments.filter(d => normalized(d.name) === normalized(department))
-  const unavailable = candidate?.departmentId && !courseDepartment
-  const departmentConflict = matches.length === 1 && candidate && !unavailable && department.trim()
-    && (normalized(courseDepartment?.name ?? "") !== normalized(department)
-      || (departmentChoice && departmentChoice !== candidate.departmentId))
-  const course = departmentConflict ? undefined : candidate
-  const dep = course ? courseDepartment
-    : matchingDepartments.length === 1 ? matchingDepartments[0] : matchingDepartments.find(d => d.id === departmentChoice)
-  const depName = course ? dep?.name ?? "" : department
+  const dep = departmentChoice ? matchingDepartments.find(d => d.id === departmentChoice)
+    : matchingDepartments.length === 1 ? matchingDepartments[0] : undefined
+  const copiedSchoolWideId = copy && campusId && initialSubject?.campusId === null && courseChoice === initialSubject.id
+    ? courseChoice : undefined
+  const { scoped, matches } = subjectOptions(courses, campusId, department, dep?.id ?? "", subject, copiedSchoolWideId)
+  const course = courseChoice ? matches.find(c => c.id === courseChoice)
+    : matches.length === 1 ? matches[0] : undefined
+  const unavailable = (departmentChoice && !dep) || (courseChoice && !course)
   const mode = options.mode ?? course?.defaultDeliveryMode ?? "OFFLINE"
   const section = sectionOptions(sections, course?.id ?? "", termId, teacher, options.code)
   const conflict = section.duplicate || (!additional && section.assigned)
   const nextCode = section.duplicate ? section.suggestion : section.code
   const canSave = campus && teacherRecord && term && subject.trim() && (!matches.length || course)
-    && !unavailable && (course || !matchingDepartments.length || dep) && !conflict
+    && !unavailable && (!matchingDepartments.length || dep) && !conflict
 
   useEffect(() => {
     if (result.message) error.current?.focus()
@@ -110,6 +109,12 @@ export function QuickClassForm({ setup, schools, initialCampus, initialSubject, 
   function resetSection() {
     setAdditional(false)
     setOptions(previous => ({ ...previous, code: "" }))
+  }
+
+  function resetSubjectChoice() {
+    setCourseChoice("")
+    setAdditional(false)
+    setOptions(previous => ({ code: "", capacity: previous.capacity }))
   }
 
   function campusName(id: string | null) {
@@ -124,7 +129,8 @@ export function QuickClassForm({ setup, schools, initialCampus, initialSubject, 
       <form action={action} aria-busy={saving || changing}>
         <input type="hidden" name="organizationId" value={setup.id} />
         <input type="hidden" name="courseId" value={course?.id ?? ""} />
-        <input type="hidden" name="department" value={depName} />
+        {copiedSchoolWideId && copy && <input type="hidden" name="copyFrom" value={copy.id} />}
+        <input type="hidden" name="department" value={department} />
         <input type="hidden" name="departmentId" value={dep?.id ?? ""} />
         <input type="hidden" name="sectionCode" value={section.code} />
         <input type="hidden" name="capacity" value={options.capacity} />
@@ -149,8 +155,8 @@ export function QuickClassForm({ setup, schools, initialCampus, initialSubject, 
                 setTermChoice(null)
                 setTeacher("")
                 setDepartment("")
-                if (course?.campusId && course.campusId !== nextCampus) setSubject("")
-                setCourseChoice(course && !course.campusId ? course.id : "")
+                setSubject("")
+                setCourseChoice("")
                 setDepartmentChoice("")
                 setOptions(defaults)
                 setAdditional(false)
@@ -161,8 +167,12 @@ export function QuickClassForm({ setup, schools, initialCampus, initialSubject, 
               </select>
             </label>
             <label className={label}><span>Department <small className="font-normal text-muted-foreground">(optional)</small></span>
-              <input id="department" list="department-list" value={depName} className={control} disabled={!campus || !!course}
-                maxLength={512} autoComplete="off" onChange={event => { setDepartment(event.target.value); setDepartmentChoice("") }} />
+              <input id="department" list="department-list" value={department} className={control} disabled={!campus}
+                maxLength={512} autoComplete="off" onChange={event => {
+                  setDepartment(event.target.value)
+                  setDepartmentChoice("")
+                  resetSubjectChoice()
+                }} />
               <datalist id="department-list">
                 {departments.map(d => <option key={d.id} value={d.name} />)}
               </datalist>
@@ -171,21 +181,12 @@ export function QuickClassForm({ setup, schools, initialCampus, initialSubject, 
               <input id="subject" name="title" list="course-list" value={subject} className={control} required
                 maxLength={512} disabled={!campus} autoComplete="off" onChange={event => {
                   setSubject(event.target.value)
-                  setCourseChoice("")
-                  resetSection()
-                  setOptions(prev => ({ ...prev, mode: undefined }))
+                  resetSubjectChoice()
                 }} />
               <datalist id="course-list">
-                {courses.map(c => <option key={c.id} value={c.title} />)}
+                {scoped.map(c => <option key={c.id} value={c.title} />)}
               </datalist>
             </label>
-            {departmentConflict && candidate ? <div className="space-y-3 rounded-lg bg-amber-50 p-4 text-amber-950 sm:col-span-2" role="alert">
-              <p><strong>{candidate.title}</strong> {courseDepartment ? <>belongs to <strong>{courseDepartment.name}</strong></> : "has no department"}. Use this subject or change the subject name to keep your department.</p>
-              <Button type="button" variant="outline" onClick={() => {
-                setDepartment(courseDepartment?.name ?? "")
-                setDepartmentChoice(courseDepartment?.id ?? "")
-              }}>Use existing subject</Button>
-            </div> : null}
             {matches.length > 1 ? <label className={`${label} sm:col-span-2`}>Subjects with this name
               <select required className={control} value={courseChoice} onChange={event => {
                 setCourseChoice(event.target.value)
@@ -198,8 +199,11 @@ export function QuickClassForm({ setup, schools, initialCampus, initialSubject, 
                 ].filter(Boolean).join(" · ")}</option>)}
               </select>
             </label> : null}
-            {!course && matchingDepartments.length > 1 ? <label className={`${label} sm:col-span-2`}>Departments with this name
-              <select required className={control} value={departmentChoice} onChange={event => setDepartmentChoice(event.target.value)}>
+            {matchingDepartments.length > 1 ? <label className={`${label} sm:col-span-2`}>Departments with this name
+              <select required className={control} value={departmentChoice} onChange={event => {
+                setDepartmentChoice(event.target.value)
+                resetSubjectChoice()
+              }}>
                 <option value="">Choose a department</option>
                 {matchingDepartments.map(d => <option key={d.id} value={d.id}>{d.name} · {campusName(d.campusId)} · {d.code || d.id.slice(-6)}</option>)}
               </select>
@@ -222,10 +226,11 @@ export function QuickClassForm({ setup, schools, initialCampus, initialSubject, 
             </label>
             {campus && !terms.length ? <Link href={`/admin/academic-calendar?organizationId=${encodeURIComponent(setup.id)}`} className="underline sm:col-span-2">Add a term for this school or campus</Link> : null}
             {campus && !instructors.length ? <Link href="/admin/users" className="underline sm:col-span-2">Add an instructor for this school or campus</Link> : null}
-            {unavailable ? <p className="text-destructive sm:col-span-2" role="alert">Check the department in <Link className="underline" href={`/admin/classes/subjects/${candidate.id}`}>Subject settings</Link>.</p> : null}
+            {unavailable ? <p className="text-destructive sm:col-span-2" role="alert">The subject or department changed. Select the department and subject again.</p> : null}
             <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2">
               <span role="status" className={`rounded-md px-2 py-1.5 text-sm font-semibold empty:p-0 ${course ? "bg-emerald-50 text-emerald-900" : "bg-muted text-muted-foreground"}`}>
-                {subject.trim() && campus ? course ? "Use existing subject" : matches.length ? "Choose subject"
+                {subject.trim() && campus && !unavailable ? matchingDepartments.length > 1 && !dep ? "Choose department"
+                  : course ? "Use existing subject" : matches.length ? "Choose subject"
                   : department.trim() && !matchingDepartments.length ? "New department + subject" : "New subject" : ""}
               </span>
               <DialogTrigger asChild>
@@ -236,7 +241,7 @@ export function QuickClassForm({ setup, schools, initialCampus, initialSubject, 
           <section className="min-w-0 rounded-lg border-l-4 border-[#E9B97A] bg-[#FDF9F1] p-4 [overflow-wrap:anywhere] sm:p-6" aria-label="Class preview">
             <p className="text-sm text-muted-foreground">Class preview</p>
             <h2 className="mt-3 text-xl font-bold sm:text-2xl">{subject.trim() ? `${course?.title ?? subject.trim()} (${section.code})` : "Subject name"}</h2>
-            {depName && <p className="mt-1 text-[15px] text-muted-foreground">{depName}</p>}
+            {department && <p className="mt-1 text-[15px] text-muted-foreground">{department}</p>}
             <dl className="mt-5 divide-y">
               {[
                 ["Instructor", teacherRecord?.name ?? "Choose instructor"],

@@ -23,6 +23,7 @@ import {
 import { adminRoles, canAccessAdminScope, hasSuperAdminRole } from "@/modules/admin/scope-rules"
 import { directEnrollmentIssue, enrollmentIdentity, externalStatusFilter, pendingEnrollment } from "@/modules/admin/enrollment-update"
 import { availableStudentWhere } from "@/modules/admin/quick-enrollment-data"
+import { managementInstructorScope } from "@/modules/admin/instructor-scope"
 import { rosterNavigation } from "@/modules/admin/quick-roster-shared"
 import { canReview } from "@/modules/catalog/rules"
 import { reserveLoginId } from "@/modules/admin/login-availability"
@@ -1697,7 +1698,7 @@ const instructorAssignmentSchema = z.object({
 })
 
 export async function assignClassSectionInstructor(formData: FormData) {
-  await requireAdmin()
+  const admin = await requireAdmin()
   const data = instructorAssignmentSchema.parse(readForm(formData))
   const prisma = getPrismaClient()
   const classSection = await prisma.classSection.findUniqueOrThrow({
@@ -1709,37 +1710,21 @@ export async function assignClassSectionInstructor(formData: FormData) {
 
   const instructor = await prisma.user.findFirst({
     where: {
+      ...getUserWhereForAdmin(admin),
       id: data.instructorId,
-      OR: [
-        {
-          roleAssignments: {
-            some: {
-              organizationId: classSection.organizationId,
-              ...(classSection.campusId ? { campusId: classSection.campusId } : {}),
-              role: {
-                in: [
-                  UserRole.INSTRUCTOR,
-                  UserRole.HOMEROOM_TEACHER,
-                  UserRole.ACADEMIC_STAFF,
-                ],
-              },
-            },
-          },
-        },
-        {
-          instructorProfile: {
-            is: {
-              organizationId: classSection.organizationId,
-              ...(classSection.campusId ? { campusId: classSection.campusId } : {}),
-            },
-          },
-        },
-      ],
+      isActive: true,
+      organizationId: classSection.organizationId,
     },
-    select: { id: true },
+    select: {
+      id: true, organizationId: true,
+      instructorProfile: { select: { organizationId: true, campusId: true } },
+      roleAssignments: {
+        select: { role: true, organizationId: true, campusId: true, startsAt: true, endsAt: true },
+      },
+    },
   })
 
-  if (!instructor) {
+  if (!instructor || !managementInstructorScope(instructor, classSection)) {
     redirectWithAdminError(
       `/admin/classes/${data.classSectionId}`,
       "Selected instructor could not be found in this class. Refresh the page and try again."

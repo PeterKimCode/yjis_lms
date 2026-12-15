@@ -8,7 +8,7 @@ import { z } from "zod"
 import { getPrismaClient } from "@/lib/prisma"
 import { isSuperAdmin, requireAdmin } from "./access"
 import { getClassSetup } from "./quick-class-create-data"
-import { campusOptions, normalized, sectionOptions } from "./quick-class-create-rules"
+import { campusOptions, normalized, sectionOptions, subjectOptions } from "./quick-class-create-rules"
 
 const id = z.string().trim().min(1).max(128)
 const fields = z.object({
@@ -18,6 +18,7 @@ const fields = z.object({
   instructorId: id,
   title: z.string().trim().min(1).max(512),
   courseId: z.union([z.literal(""), id]),
+  copyFrom: id.optional(),
   department: z.string().trim().max(512),
   departmentId: z.union([z.literal(""), id]),
   sectionCode: z.string().trim().min(1).max(12),
@@ -50,16 +51,24 @@ export async function createQuickClass(_previous: { message: string }, form: For
       if (!options.instructors.some(t => t.id === instructorId)) {
         return { message: "Select an active instructor from this school and campus." }
       }
-      const courses = options.courses.filter(c => normalized(c.title) === normalized(title))
-      const course = courses.find(c => c.id === courseId)
-      if (!course && (courseId || courses.length)) {
-        return { message: "The subject list changed. Refresh the options and select the subject again." }
-      }
       const departments = options.departments.filter(d => normalized(d.name) === normalized(department))
       const existing = departments.find(d => d.id === departmentId)
-      if ((course && ((course.departmentId ?? "") !== departmentId || (!course.departmentId && department))) ||
-          (!existing && (departmentId || departments.length))) {
+      if (!existing && (departmentId || departments.length)) {
         return { message: "The department changed. Refresh the options and check the subject." }
+      }
+      // Detailed setup can explicitly link a campus class to a school-wide
+      // subject. Preserve that link only when copying that particular class.
+      const copyFrom = input.data.copyFrom
+      if (copyFrom && (!campusId || !courseId || !await tx.classSection.findFirst({
+        where: { ...scope, id: copyFrom, courseId }, select: { id: true },
+      }))) {
+        return { message: "The source class changed. Open the class again to copy it." }
+      }
+      const { matches } = subjectOptions(options.courses, campusId, department, departmentId, title,
+        copyFrom ? courseId : undefined)
+      const course = matches.find(c => c.id === courseId)
+      if (!course && (courseId || matches.length)) {
+        return { message: "The subject list changed. Refresh the options and select the subject again." }
       }
       const sections = sectionOptions(options.sections, courseId, termId, instructorId, sectionCode)
       if (sections.duplicate || (sections.assigned && additional !== "yes")) {

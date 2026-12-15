@@ -52,6 +52,7 @@ export default async function NewClassPage({ searchParams }: {
   }
   const choices = source && setup ? campusOptions(setup, source.campusId) : null
   const copy = source && choices ? {
+    id: source.id,
     name: source.name,
     capacity: source.capacity,
     mode: source.deliveryMode,

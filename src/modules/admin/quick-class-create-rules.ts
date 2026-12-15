@@ -1,11 +1,11 @@
 import type { ClassSetup } from "./quick-class-create-data"
+import { matchesInstructorCampus } from "./instructor-scope"
 
 export function campusOptions(setup: ClassSetup, campusId: string | null) {
   const inScope = (record: { campusId: string | null }) => !record.campusId || record.campusId === campusId
   const teachers = setup.roleAssignments
-    .filter(({ campusId: assigned, user }) => !campusId || assigned === campusId || (
-      !assigned && user.instructorProfile?.organizationId === setup.id && user.instructorProfile.campusId === campusId
-    ))
+    .filter(({ campusId: assigned, user }) =>
+      matchesInstructorCampus({ organizationId: setup.id, campusId }, assigned, user.instructorProfile))
     .map(role => [role.user.id, role.user] as const)
   return {
     instructors: [...new Map(teachers).values()],
@@ -18,6 +18,23 @@ export function campusOptions(setup: ClassSetup, campusId: string | null) {
 
 export function normalized(value: string) {
   return value.trim().normalize().toLowerCase()
+}
+
+// The setup contains just one school. A newly typed department has no ID
+// yet, but must never match the subjects with no department.
+export function subjectOptions(
+  courses: ClassSetup["courses"],
+  campusId: string | null,
+  department: string,
+  departmentId: string,
+  title: string,
+  copiedSchoolWideId?: string,
+) {
+  const key = normalized(title)
+  const scoped = department.trim() && !departmentId ? [] : courses.filter(c =>
+    c.departmentId === (departmentId || null) &&
+    (copiedSchoolWideId ? c.campusId === null && c.id === copiedSchoolWideId : c.campusId === campusId))
+  return { scoped, matches: scoped.filter(c => normalized(c.title) === key) }
 }
 
 export function sectionOptions(

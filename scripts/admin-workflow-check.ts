@@ -2,6 +2,8 @@ import assert from "node:assert/strict"
 import { UserRole } from "@prisma/client"
 import { directEnrollmentIssue, externalStatusFilter } from "../src/modules/admin/enrollment-update"
 import { userListQuery, usersReturnHref } from "../src/modules/admin/user-list-navigation"
+import { managementInstructorScope, matchesInstructorCampus } from "../src/modules/admin/instructor-scope"
+import { subjectOptions } from "../src/modules/admin/quick-class-create-rules"
 
 const filters = {
   q: "홍길동 & Jane?returnPath=//outside.example",
@@ -19,6 +21,45 @@ assert.deepEqual(Object.fromEntries(back.searchParams), { ...filters, focusUser:
 assert.equal(userListQuery({ q: ["first", "last"], sort: "  " }).size, 0)
 
 const scope = { organizationId: "school", campusId: "campus" }
+const local = { campusId: "campus", title: "헌법", code: null, defaultDeliveryMode: "OFFLINE" as const }
+const subjects = [
+  { ...local, id: "A", departmentId: "theology" },
+  { ...local, id: "B", departmentId: "ministry" },
+  { ...local, id: "C", departmentId: null },
+  { ...local, id: "D", departmentId: null, campusId: null },
+  { ...local, id: "E", departmentId: "ministry", campusId: "other" },
+]
+function matched(name: string, departmentId: string, campus: string | null = "campus", copyId?: string) {
+  return subjectOptions(subjects, campus, name, departmentId, " 헌법 ".normalize("NFD"), copyId).matches.map(s => s.id)
+}
+assert.deepEqual(matched("목회학과", "ministry"), ["B"])
+assert.deepEqual(matched("신설학과", ""), [])
+assert.deepEqual(matched("", ""), ["C"])
+assert.deepEqual(matched("", "", null), ["D"])
+assert.deepEqual(matched("", "", "campus", "D"), ["D"])
+assert.deepEqual(matched("목회학과", "ministry", "campus", "E"), [])
+assert.deepEqual(matched("목회학과", "ministry", "other"), ["E"])
+
+assert.ok(matchesInstructorCampus(scope, null, null))
+assert.ok(matchesInstructorCampus(scope, null, { ...scope, campusId: null }))
+assert.ok(matchesInstructorCampus(scope, null, scope))
+assert.ok(!matchesInstructorCampus(scope, null, { ...scope, campusId: "other" }))
+assert.ok(!matchesInstructorCampus(scope, "other", scope))
+assert.ok(!matchesInstructorCampus(scope, null, { organizationId: "other", campusId: null }))
+const schoolRole = { ...scope, campusId: null, role: UserRole.INSTRUCTOR, startsAt: null, endsAt: null }
+const teacher = { organizationId: scope.organizationId, instructorProfile: null, roleAssignments: [schoolRole] }
+assert.ok(managementInstructorScope(teacher, scope))
+assert.ok(!managementInstructorScope(teacher, { ...scope, organizationId: "other" }))
+for (const role of [
+  { ...schoolRole, campusId: "other" }, { ...schoolRole, organizationId: "other" },
+  { ...schoolRole, role: UserRole.ACADEMIC_STAFF }, { ...schoolRole, role: UserRole.STUDENT },
+  { ...schoolRole, endsAt: new Date(0) }, { ...schoolRole, startsAt: new Date("2999-01-01") },
+]) {
+  assert.ok(!managementInstructorScope({ ...teacher, roleAssignments: [role] }, scope))
+  assert.ok(!managementInstructorScope({ ...teacher, instructorProfile: scope, roleAssignments: [role] }, scope))
+}
+assert.ok(managementInstructorScope({ ...teacher, instructorProfile: scope, roleAssignments: [] }))
+assert.ok(!managementInstructorScope({ ...teacher, instructorProfile: scope, roleAssignments: [] }, scope))
 const reviewer = { ...scope, role: UserRole.SCHOOL_ADMIN }
 const change = {
   enrolledAt: new Date("2026-12-01T00:00:00Z"),

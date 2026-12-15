@@ -72,6 +72,10 @@ export default async function ClassDetailPage({
         <dl className="grid gap-4 text-sm sm:grid-cols-2 xl:grid-cols-4">
           <SummaryItem label="School" value={classSection.organization.name} />
           <SummaryItem label="Subject" value={classSection.course.title} />
+          <SummaryItem
+            label="Department"
+            value={data.departments.find(item => item.id === classSection.course.departmentId)?.name ?? "-"}
+          />
           <SummaryItem label="Term" value={classSection.term?.name ?? "-"} />
           <SummaryItem
             label="Campus"

@@ -45,6 +45,7 @@ export function ClassSectionForm({
   initialCourseId?: string
 }) {
   const termYears = new Map(data.terms.map(term => [term.id, term.academicYearId]))
+  const departmentNames = new Map(data.departments.map(department => [department.id, department.name]))
   if (section?.term) termYears.set(section.term.id, section.term.academicYearId)
   const sectionValue = section
     ? {
@@ -76,7 +77,11 @@ export function ClassSectionForm({
         code: course.code,
         defaultDeliveryMode: course.defaultDeliveryMode,
         id: course.id,
-        label: `${course.title}${course.code ? ` (${course.code})` : ""}`,
+        label: [
+          `${course.title}${course.code ? ` (${course.code})` : ""}`,
+          course.departmentId && departmentNames.get(course.departmentId),
+          course.campus?.name ?? "Organization-wide",
+        ].filter(Boolean).join(" · "),
         organizationId: course.organizationId,
         title: course.title,
       }))}

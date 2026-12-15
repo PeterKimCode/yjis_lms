@@ -180,7 +180,7 @@ export function BatchRosterDialog({ section, selected, onEnrolled }: Props) {
                         return <li key={sectionId} className="flex flex-wrap items-start justify-between gap-1 text-sm">
                           <div className="min-w-0 flex-1 basis-32">
                             <p>{c.name}</p>
-                            <p className="text-muted-foreground">{[c.term, c.instructor].filter(Boolean).join(" / ")}</p>
+                            <p className="text-muted-foreground">{[c.department, c.term, c.instructor].filter(Boolean).join(" / ")}</p>
                           </div>
                           <strong className={status === "ready" ? "font-semibold text-emerald-800" : "font-medium text-amber-900"}>
                             {batchStatusLabels[status][language]}
@@ -197,11 +197,11 @@ export function BatchRosterDialog({ section, selected, onEnrolled }: Props) {
           <fieldset className="grid min-w-0 gap-4" disabled={pending}>
             <div className="min-w-0">
               <p className="font-semibold">{section.name}</p>
-              <p className="text-sm text-muted-foreground">{section.term} / {section.instructor}</p>
+              <p className="text-sm text-muted-foreground">{[section.department, section.term, section.instructor].filter(Boolean).join(" / ")}</p>
               {sectionIds.slice(1).map(id => {
                 const item = options.classes.find(c => c.id === id)
                 return item && <div key={id} className="mt-2 flex items-center justify-between gap-2 border-t">
-                  <p className="min-w-0">{item.name} / {item.term} / {item.instructor}</p>
+                  <p className="min-w-0">{[item.name, item.department, item.term, item.instructor].filter(Boolean).join(" / ")}</p>
                   <Button type="button" aria-label={(ko ? "수업 제외 " : "Remove class ") + item.name}
                     variant="ghost" size="icon-lg" onClick={() => setSections(sectionIds.filter(value => value !== id))}>
                     <X aria-hidden />
@@ -213,7 +213,7 @@ export function BatchRosterDialog({ section, selected, onEnrolled }: Props) {
                   onChange={event => { if (event.target.value) setSections([...sectionIds, event.target.value]) }}>
                   <option value="">{ko ? "다른 수업도 함께 등록하기 (선택)" : "Add another class (optional)"}</option>
                   {otherClasses.map(item => <option key={item.id} value={item.id}>
-                    {[item.name, item.term, item.instructor].filter(Boolean).join(" / ")}
+                    {[item.name, item.department, item.term, item.instructor].filter(Boolean).join(" / ")}
                   </option>)}
                 </select>
               )}

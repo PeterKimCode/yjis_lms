@@ -5,6 +5,7 @@ import { Prisma, UserRole } from "@prisma/client"
 
 import { getPrismaClient } from "@/lib/prisma"
 import { availableStudentWhere } from "./quick-enrollment-data"
+import { managementInstructorScope } from "./instructor-scope"
 import {
   getAcademicYearWhereForAdmin,
   getCampusWhereForAdmin,
@@ -193,9 +194,6 @@ export async function getAcademicSetupOptions(forClassId?: string, context: Admi
     ])
 
   const target = forClassId ? classSections.find(section => section.id === forClassId) : null
-  const inTeachingScope = (scope: { organizationId: string; campusId: string | null }) =>
-    !target || (scope.organizationId === target.organizationId && (!target.campusId || scope.campusId === target.campusId))
-  const teachingRoles: UserRole[] = [UserRole.INSTRUCTOR, UserRole.HOMEROOM_TEACHER, UserRole.ACADEMIC_STAFF]
 
   return {
     ...admin,
@@ -213,20 +211,14 @@ export async function getAcademicSetupOptions(forClassId?: string, context: Admi
     })),
     instructorOptions: users
       .flatMap((user) => {
-        const profile = user.instructorProfile && inTeachingScope(user.instructorProfile) ? user.instructorProfile : null
-        const roleScope = user.roleAssignments.find((assignment) =>
-          teachingRoles.includes(assignment.role) && inTeachingScope(assignment)
-        )
-        if (!profile && !roleScope) return []
+        const scope = managementInstructorScope(user, target ?? undefined)
+        if (!scope) return []
 
         return {
           id: user.id,
           label: `${user.name}${user.email ? ` (${user.email})` : ""}`,
-          organizationId:
-            profile?.organizationId ??
-            roleScope?.organizationId ??
-            user.organizationId,
-          campusId: profile?.campusId ?? roleScope?.campusId ?? null,
+          organizationId: scope.organizationId,
+          campusId: scope.campusId,
         }
       }),
     studentOptions: users
