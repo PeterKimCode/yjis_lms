@@ -3,18 +3,23 @@ import "server-only"
 import type { Prisma } from "@prisma/client"
 import { dateTimeLocalInTimeZone } from "@/lib/timezone"
 
+const calendarFields = {
+  id: true, organizationId: true, campusId: true, name: true, startsAt: true, endsAt: true,
+  isActive: true, updatedAt: true,
+} as const
+
 // Fetch a single school, without rosters or teaching materials. Re-read the
 // same choices inside the transaction so a stale form cannot bypass scope.
 export async function getClassSetup(
   db: Prisma.TransactionClient,
   organizationId: string,
-  selection?: { instructorId: string; termId: string },
+  selection?: { instructorId: string; academicYearId: string; termId: string },
 ) {
   const now = new Date()
   const school = await db.organization.findUnique({
     where: { id: organizationId, isActive: true },
     select: {
-      id: true, timezone: true,
+      id: true, name: true, timezone: true,
       campuses: {
         where: { isActive: true },
         select: { id: true, name: true },
@@ -28,13 +33,18 @@ export async function getClassSetup(
         select: { id: true, campusId: true, title: true, code: true, departmentId: true, defaultDeliveryMode: true },
         orderBy: { title: "asc" },
       },
-      terms: {
-        where: { id: selection?.termId, academicYear: { organizationId } },
+      // A year without any terms must still be selectable for inline setup.
+      academicYears: {
+        where: { id: selection?.academicYearId },
         select: {
-          id: true, campusId: true, name: true, startsAt: true, endsAt: true,
-          academicYear: { select: { id: true, name: true, campusId: true } },
+          ...calendarFields,
+          terms: {
+            where: { id: selection?.termId, organizationId },
+            select: { ...calendarFields, sequence: true, academicYearId: true },
+            orderBy: [{ sequence: "asc" }, { startsAt: "asc" }, { name: "asc" }],
+          },
         },
-        orderBy: { startsAt: "desc" },
+        orderBy: [{ startsAt: "desc" }, { name: "asc" }],
       },
       roleAssignments: {
         where: {
@@ -69,9 +79,13 @@ export async function getClassSetup(
   const today = dateTimeLocalInTimeZone(now, school.timezone).slice(0, 10)
   return {
     ...school,
-    terms: school.terms.map(({ startsAt, endsAt, ...term }) => ({
-      ...term,
-      current: startsAt.toISOString().slice(0, 10) <= today && today <= endsAt.toISOString().slice(0, 10),
+    academicYears: school.academicYears.map(year => ({
+      ...year,
+      terms: year.terms.map(term => ({
+        ...term,
+        current: year.isActive && term.isActive &&
+          term.startsAt.toISOString().slice(0, 10) <= today && today <= term.endsAt.toISOString().slice(0, 10),
+      })),
     })),
   }
 }

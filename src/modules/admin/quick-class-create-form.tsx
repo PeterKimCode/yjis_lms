@@ -4,13 +4,15 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useActionState, useEffect, useRef, useState, useTransition } from "react"
 import type { DeliveryMode } from "@prisma/client"
-import { Plus, Settings2 } from "lucide-react"
+import { ExternalLink, Plus, Settings2 } from "lucide-react"
 
+import { yearLabel } from "@/app/admin/academic-calendar/calendar-health"
+import { CalendarEditor, dateString } from "@/app/admin/academic-calendar/editor"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { createQuickClass } from "./quick-class-create-actions"
 import type { ClassSetup } from "./quick-class-create-data"
-import { campusOptions, normalized, sectionOptions, subjectOptions } from "./quick-class-create-rules"
+import { calendarSelection, campusOptions, normalized, sectionOptions, subjectOptions } from "./quick-class-create-rules"
 
 const control = "h-12 w-full min-w-0 rounded-[7px] border border-input bg-white px-3 text-base font-normal disabled:bg-muted disabled:text-muted-foreground"
 const label = "grid min-w-0 gap-1.5 text-[15px] font-semibold"
@@ -51,12 +53,14 @@ function ClassOptions({ code, capacity, mode, apply }: Required<Options> & { app
   )
 }
 
-export function QuickClassForm({ setup, schools, initialCampus, initialSubject, copy, cancelHref }: {
+export function QuickClassForm({ setup, schools, initialCampus, initialYearId, initialTermId, initialSubject, copy, cancelHref }: {
   setup: ClassSetup
   schools: { id: string; name: string; slug: string }[]
   initialCampus?: string
+  initialYearId?: string
+  initialTermId?: string
   initialSubject?: ClassSetup["courses"][number]
-  copy?: { id: string; name: string; instructorId: string; termId: string; capacity: number | null; mode: DeliveryMode }
+  copy?: { id: string; name: string; instructorId: string; capacity: number | null; mode: DeliveryMode }
   cancelHref: string
 }) {
   const router = useRouter()
@@ -72,7 +76,8 @@ export function QuickClassForm({ setup, schools, initialCampus, initialSubject, 
   const [department, setDepartment] = useState(() =>
     setup.departments.find(d => d.id === initialSubject?.departmentId)?.name ?? "")
   const [teacher, setTeacher] = useState(copy?.instructorId ?? "")
-  const [termChoice, setTermChoice] = useState<string | null>(copy?.termId ?? null)
+  const [addingTerm, setAddingTerm] = useState(false)
+  const [addedTermId, setAddedTermId] = useState("")
   const [courseChoice, setCourseChoice] = useState(initialSubject?.id ?? "")
   const [departmentChoice, setDepartmentChoice] = useState(initialSubject?.departmentId ?? "")
   const [options, setOptions] = useState<Options>(copy
@@ -81,10 +86,14 @@ export function QuickClassForm({ setup, schools, initialCampus, initialSubject, 
   const [optionsOpen, setOptionsOpen] = useState(false)
   const [additional, setAdditional] = useState(false)
   const campusId = campus === "all" ? null : campus
-  const { instructors, terms, departments, courses, sections } = campusOptions(setup, campusId)
-  const current = terms.filter(t => t.current)
-  const termId = termChoice ?? (current.length === 1 ? current[0].id : "")
+  const { instructors, years, departments, courses, sections } = campusOptions(setup, campusId)
+  const [{ yearId, termId }, setCalendar] = useState(() =>
+    calendarSelection(campus ? years : [], initialYearId, initialTermId))
+  const year = years.find(y => y.id === yearId)
+  const terms = year?.terms ?? []
   const term = terms.find(t => t.id === termId)
+  const missingDate = (yearId && !year) || (termId && !term)
+  const newYearQuery = new URLSearchParams({ organizationId: setup.id, campusId: campus, addYear: "1" })
   const teacherRecord = instructors.find(i => i.id === teacher)
   const matchingDepartments = departments.filter(d => normalized(d.name) === normalized(department))
   const dep = departmentChoice ? matchingDepartments.find(d => d.id === departmentChoice)
@@ -105,6 +114,10 @@ export function QuickClassForm({ setup, schools, initialCampus, initialSubject, 
   useEffect(() => {
     if (result.message) error.current?.focus()
   }, [result])
+
+  useEffect(() => {
+    if (addedTermId && addedTermId === term?.id && !changing) document.getElementById("term")?.focus()
+  }, [addedTermId, term?.id, changing])
 
   function resetSection() {
     setAdditional(false)
@@ -137,7 +150,7 @@ export function QuickClassForm({ setup, schools, initialCampus, initialSubject, 
         <input type="hidden" name="deliveryMode" value={mode} />
         <input type="hidden" name="additional" value={additional ? "yes" : "no"} />
         <fieldset disabled={saving || changing} className="grid min-w-0 grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] xl:gap-10">
-          <div className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-5 sm:grid-cols-2">
+          <div className="grid min-w-0 grid-cols-1 items-end gap-x-4 gap-y-5 sm:grid-cols-2">
             <label className={label}>School
               <select id="school" className={control} value={setup.id} onChange={event => {
                 const id = event.target.value
@@ -152,7 +165,8 @@ export function QuickClassForm({ setup, schools, initialCampus, initialSubject, 
               <select id="site" name="campusId" className={control} required value={campus} onChange={event => {
                 const nextCampus = event.target.value
                 setCampus(nextCampus)
-                setTermChoice(null)
+                setCalendar(calendarSelection(campusOptions(setup, nextCampus === "all" ? null : nextCampus).years))
+                setAddedTermId("")
                 setTeacher("")
                 setDepartment("")
                 setSubject("")
@@ -166,6 +180,57 @@ export function QuickClassForm({ setup, schools, initialCampus, initialSubject, 
                 <option value="all">Organization-wide</option>
               </select>
             </label>
+            <label className={label}>Academic year
+              <select id="year" name="academicYearId" className={control} required disabled={!campus || !years.length}
+                value={year?.id ?? ""} onChange={event => {
+                  setCalendar(calendarSelection(years, event.target.value))
+                  setAddedTermId("")
+                  resetSection()
+                }}>
+                <option value="">{campus && !years.length ? "No academic years" : "Choose year"}</option>
+                {years.map(y => <option key={y.id} value={y.id}>
+                  {yearLabel(y)}{years.some(other => other.id !== y.id && other.name === y.name) ? ` · ${campusName(y.campusId)}` : ""}
+                  {!y.isActive ? " (inactive)" : ""}
+                </option>)}
+              </select>
+            </label>
+            <div className={label}>
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="term">Term</label>
+                {year && <Button type="button" variant="link"
+                  className="-mt-3 -mb-1 h-10 px-0 text-[#8D472F] underline" onClick={() => setAddingTerm(true)}>
+                  <Plus aria-hidden />Add term
+                </Button>}
+              </div>
+              <select id="term" name="termId" value={term?.id ?? ""} className={control} required disabled={!year || !terms.length}
+                onChange={event => {
+                  setCalendar({ yearId, termId: event.target.value })
+                  setAddedTermId("")
+                  resetSection()
+                }}>
+                <option value="">{year && !terms.length ? "No terms yet" : "Choose term"}</option>
+                {terms.map(t => <option key={t.id} value={t.id} title={`${dateString(t.startsAt)} – ${dateString(t.endsAt)}`}>
+                  {t.name}{!t.isActive ? " (inactive)" : ""}
+                  {terms.some(other => other.id !== t.id && other.name === t.name) ? ` · ${campusName(t.campusId)}` : ""}
+                </option>)}
+              </select>
+            </div>
+            {campus && !years.length ? <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
+              <Link href={`/admin/academic-calendar?${newYearQuery}`} target="_blank" rel="noopener"
+                className="inline-flex min-h-11 items-center gap-1 underline">
+                Add academic year <ExternalLink className="size-4" aria-hidden /><span className="sr-only"> (new tab)</span>
+              </Link>
+              <Button type="button" variant="outline" onClick={() => startChange(() => router.refresh())}>Refresh options</Button>
+            </div> : null}
+            {campus && !changing && missingDate ? <p role="alert" className="text-destructive sm:col-span-2">
+              This academic year or term is unavailable. Choose a year and term for this campus.
+            </p> : null}
+            {year && (!year.isActive || (term && !term.isActive)) && <p role="status" className="text-amber-950 sm:col-span-2">
+              This {year.isActive ? "term" : "academic year"} is inactive. Creating a class will not enable it.
+            </p>}
+            {term && addedTermId === term.id && <p role="status" className="text-sm text-emerald-900 sm:col-span-2">
+              {term.name} saved and selected.
+            </p>}
             <label className={label}><span>Department <small className="font-normal text-muted-foreground">(optional)</small></span>
               <input id="department" list="department-list" value={department} className={control} disabled={!campus}
                 maxLength={512} autoComplete="off" onChange={event => {
@@ -208,14 +273,7 @@ export function QuickClassForm({ setup, schools, initialCampus, initialSubject, 
                 {matchingDepartments.map(d => <option key={d.id} value={d.id}>{d.name} · {campusName(d.campusId)} · {d.code || d.id.slice(-6)}</option>)}
               </select>
             </label> : null}
-            <label className={label}>Term
-              <select id="term" name="termId" value={term?.id ?? ""} className={control} required disabled={!campus || !terms.length}
-                onChange={event => { setTermChoice(event.target.value); resetSection() }}>
-                <option value="">{campus && !terms.length ? "No terms available" : "Choose term"}</option>
-                {terms.map(t => <option key={t.id} value={t.id}>{t.academicYear.name} · {t.name}</option>)}
-              </select>
-            </label>
-            <label className={label}>Instructor
+            <label className={`${label} sm:col-span-2`}>Instructor
               <select id="teacher" name="instructorId" value={teacherRecord?.id ?? ""} className={control} required disabled={!campus || !instructors.length}
                 onChange={event => { setTeacher(event.target.value); resetSection() }}>
                 <option value="">{campus && !instructors.length ? "No instructors available" : "Choose instructor"}</option>
@@ -224,7 +282,6 @@ export function QuickClassForm({ setup, schools, initialCampus, initialSubject, 
                 </option>)}
               </select>
             </label>
-            {campus && !terms.length ? <Link href={`/admin/academic-calendar?organizationId=${encodeURIComponent(setup.id)}`} className="underline sm:col-span-2">Add a term for this school or campus</Link> : null}
             {campus && !instructors.length ? <Link href="/admin/users" className="underline sm:col-span-2">Add an instructor for this school or campus</Link> : null}
             {unavailable ? <p className="text-destructive sm:col-span-2" role="alert">The subject or department changed. Select the department and subject again.</p> : null}
             <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2">
@@ -245,7 +302,9 @@ export function QuickClassForm({ setup, schools, initialCampus, initialSubject, 
             <dl className="mt-5 divide-y">
               {[
                 ["Instructor", teacherRecord?.name ?? "Choose instructor"],
-                ["Term", term ? `${term.academicYear.name} · ${term.name}` : "Choose term"],
+                ["Academic year", year ? yearLabel(year) : "Choose year"],
+                ["Term", term?.name ?? "Choose term"],
+                ...(term ? [["Dates", `${dateString(term.startsAt)} – ${dateString(term.endsAt)}`]] : []),
                 ["Delivery", modes[mode]],
                 ["Capacity", options.capacity || "No limit"],
               ].map(([key, value]) => <div key={key} className="flex items-baseline justify-between gap-4 py-3 last:pb-0">
@@ -275,6 +334,21 @@ export function QuickClassForm({ setup, schools, initialCampus, initialSubject, 
           </Button>
         </div>
       </form>
+      {addingTerm && year && <CalendarEditor
+        edit={{ type: "term", year: { ...year, writable: true } }}
+        years={[{ ...year, writable: true }]}
+        terms={terms}
+        schools={[{ id: setup.id, name: setup.name, campuses: setup.campuses, schoolWide: true }]}
+        fixedScope={{ organizationId: setup.id, campusId }}
+        close={() => setAddingTerm(false)}
+        saved={(_name, _schoolId, savedYearId, savedTermId) => {
+          setAddingTerm(false)
+          setCalendar({ yearId: savedYearId, termId: savedTermId ?? "" })
+          setAddedTermId(savedTermId ?? "")
+          setAdditional(false)
+          startChange(() => router.refresh())
+        }}
+      />}
       <ClassOptions code={section.code} capacity={options.capacity} mode={mode} apply={values => {
         setOptions(values)
         setOptionsOpen(false)

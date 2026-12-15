@@ -33,7 +33,8 @@ export default async function NewClassPage({ searchParams }: {
     school && typeof params.copy === "string" && params.copy ? db.classSection.findFirst({
       where: { id: params.copy, organizationId: school.id },
       select: {
-        id: true, name: true, campusId: true, termId: true, courseId: true, deliveryMode: true, capacity: true,
+        id: true, name: true, campusId: true, academicYearId: true, termId: true,
+        courseId: true, deliveryMode: true, capacity: true,
         instructors: {
           where: { organizationId: school.id },
           orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
@@ -51,12 +52,18 @@ export default async function NewClassPage({ searchParams }: {
     redirect("/admin/classes?unavailable=1")
   }
   const choices = source && setup ? campusOptions(setup, source.campusId) : null
+  const yearId = source?.academicYearId ?? (typeof params.yearId === "string" ? params.yearId : undefined)
+  const termId = source ? source.termId ?? "" : typeof params.termId === "string" ? params.termId : undefined
+  const year = setup?.academicYears.find(item => yearId ? item.id === yearId : item.terms.some(t => t.id === termId))
+  const term = year?.terms.find(item => item.id === termId)
+  const initialCampus = subject ? campusId ?? "all"
+    : typeof params.campusId === "string" ? params.campusId
+    : year ? term?.campusId ?? year.campusId ?? "all" : undefined
   const copy = source && choices ? {
     id: source.id,
     name: source.name,
     capacity: source.capacity,
     mode: source.deliveryMode,
-    termId: choices.terms.find(item => item.id === source.termId)?.id ?? "",
     instructorId: choices.instructors.find(item => item.id === source.instructors[0]?.instructorId)?.id ?? "",
   } : undefined
   const navigation = rosterNavigation(params)
@@ -79,10 +86,12 @@ export default async function NewClassPage({ searchParams }: {
       </div>
       {setup ? (
         <QuickClassForm
-          key={`${setup.id}:${params.copy ?? ""}:${subject?.id ?? ""}`}
+          key={JSON.stringify([setup.id, params.copy, subject?.id, initialCampus, yearId, termId])}
           setup={setup}
           schools={schools}
-          initialCampus={subject ? campusId ?? "all" : typeof params.campusId === "string" ? params.campusId : undefined}
+          initialCampus={initialCampus}
+          initialYearId={yearId}
+          initialTermId={termId}
           initialSubject={subject}
           copy={copy}
           cancelHref={source ? `/admin/classes/${source.id}${navigation.query}` : navigation.classes}

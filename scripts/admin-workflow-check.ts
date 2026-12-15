@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { UserRole } from "@prisma/client"
+import { calendarIndex, scheduleStatus, yearLabel } from "../src/app/admin/academic-calendar/calendar-health"
 import { directEnrollmentIssue, externalStatusFilter } from "../src/modules/admin/enrollment-update"
 import { userListQuery, usersReturnHref } from "../src/modules/admin/user-list-navigation"
 import { managementInstructorScope, matchesInstructorCampus } from "../src/modules/admin/instructor-scope"
@@ -103,4 +104,25 @@ for (const admin of [reviewer, { ...reviewer, campusId: null }, { ...reviewer, r
       { some: { studentId: change.studentId, status: "APPROVED", reviewedAt: { gte: change.enrolledAt } } },
   })
 }
-console.log("Admin list navigation and external enrollment scope checks passed.")
+const year = { ...scope, id: "year", name: "Middle school", writable: true, isActive: true,
+  startsAt: new Date("2026-03-01"), endsAt: new Date("2027-02-28") }
+const spring = { ...scope, id: "spring", name: "Spring", academicYearId: year.id, sequence: 1, isActive: true,
+  startsAt: new Date("2026-03-01"), endsAt: new Date("2026-08-31T23:59:59Z"), campusId: null }
+const linked = { ...scope, id: "valid", name: "A", academicYearId: year.id, termId: spring.id }
+const calendar = calendarIndex([year], [
+  spring, { ...spring, id: "elsewhere", organizationId: "other" },
+  { ...spring, id: "outside", endsAt: new Date("2027-03-01") },
+  { ...spring, id: "wrongCampus", campusId: "other" },
+], [linked, { ...linked, id: "unassigned", termId: null }, { ...linked, id: "wrong", termId: "elsewhere" }])
+assert.deepEqual(calendar.review.map(t => t.id), ["elsewhere", "outside", "wrongCampus"])
+assert.deepEqual(calendar.byTerm.get(spring.id), [linked])
+assert.deepEqual(calendar.missing.map(c => c.id), ["unassigned"])
+assert.deepEqual(calendar.inconsistent.map(c => c.id), ["wrong"])
+assert.equal(yearLabel(year), "2026–2027 · Middle school")
+assert.equal(scheduleStatus(year, "2026-06-01", true), "Setup needed")
+assert.equal(scheduleStatus({ ...year, isActive: false }, "2026-06-01", true), "Inactive")
+assert.equal(scheduleStatus(spring, "2026-02-28"), "Upcoming")
+assert.equal(scheduleStatus(spring, "2026-03-01"), "In progress")
+assert.equal(scheduleStatus(spring, "2026-08-31"), "In progress")
+assert.equal(scheduleStatus(spring, "2026-09-01"), "Ended")
+console.log("Admin list navigation, enrollment scope and calendar checks passed.")

@@ -11,8 +11,30 @@ export function campusOptions(setup: ClassSetup, campusId: string | null) {
     instructors: [...new Map(teachers).values()],
     departments: setup.departments.filter(inScope),
     courses: setup.courses.filter(inScope),
-    terms: setup.terms.filter(term => inScope(term) && inScope(term.academicYear)),
+    years: setup.academicYears.filter(inScope).map(year => ({
+      ...year,
+      terms: year.terms.filter(term => inScope(term) && term.startsAt <= term.endsAt &&
+        term.startsAt >= year.startsAt && term.endsAt <= year.endsAt),
+    })),
     sections: setup.classSections.filter(section => section.campusId === campusId),
+  }
+}
+
+// A sole year is a safe starting point. Never select an old or future term
+// just because it happens to be the first (or only) item in the list.
+export function calendarSelection(
+  years: ClassSetup["academicYears"],
+  yearId?: string,
+  termId?: string,
+) {
+  const current = years.flatMap(year => year.terms.filter(term => term.current))
+  const selectedYear = yearId ?? (termId
+    ? years.find(year => year.terms.some(term => term.id === termId))?.id
+    : years.length === 1 ? years[0].id : current.length === 1 ? current[0].academicYearId : "")
+  const choices = current.filter(term => term.academicYearId === selectedYear)
+  return {
+    yearId: selectedYear ?? "",
+    termId: termId ?? (choices.length === 1 ? choices[0].id : ""),
   }
 }
 

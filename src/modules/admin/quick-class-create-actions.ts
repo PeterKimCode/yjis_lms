@@ -14,6 +14,7 @@ const id = z.string().trim().min(1).max(128)
 const fields = z.object({
   organizationId: id,
   campusId: id.transform(value => value === "all" ? null : value),
+  academicYearId: id,
   termId: id,
   instructorId: id,
   title: z.string().trim().min(1).max(512),
@@ -32,7 +33,7 @@ export async function createQuickClass(_previous: { message: string }, form: For
   if (!isSuperAdmin(actor)) return { message: "Only a Super Admin can create a class here." }
   const input = fields.safeParse(Object.fromEntries(form))
   if (!input.success) return { message: "Check the required fields and class options." }
-  const { organizationId, campusId, courseId, departmentId, department, title, termId, instructorId,
+  const { organizationId, campusId, courseId, departmentId, department, title, academicYearId, termId, instructorId,
     sectionCode, capacity, deliveryMode, additional } = input.data
   const scope = { organizationId, campusId }
   let createdId: string
@@ -41,12 +42,13 @@ export async function createQuickClass(_previous: { message: string }, form: For
       // There are no unique keys for department/course names or section codes.
       // Serialize quick creates within one school before checking for matches.
       await tx.$queryRaw`SELECT "id" FROM "Organization" WHERE "id" = ${organizationId} FOR NO KEY UPDATE`
-      const setup = await getClassSetup(tx, organizationId, { termId, instructorId })
+      const setup = await getClassSetup(tx, organizationId, { academicYearId, termId, instructorId })
       if (!setup || (campusId && !setup.campuses.some(campus => campus.id === campusId))) {
         return { message: "This school or campus is no longer available. Choose another." }
       }
       const options = campusOptions(setup, campusId)
-      const term = options.terms.find(t => t.id === termId)
+      const year = options.years.find(item => item.id === academicYearId)
+      const term = year?.terms.find(item => item.id === termId)
       if (!term) return { message: "Select a term and academic year from this school and campus." }
       if (!options.instructors.some(t => t.id === instructorId)) {
         return { message: "Select an active instructor from this school and campus." }
@@ -85,7 +87,7 @@ export async function createQuickClass(_previous: { message: string }, form: For
       })
       const section = await tx.classSection.create({
         data: {
-          ...scope, courseId: selectedCourse.id, termId, academicYearId: term.academicYear.id,
+          ...scope, courseId: selectedCourse.id, termId, academicYearId: term.academicYearId,
           sectionCode, capacity, deliveryMode,
           name: `${selectedCourse.title} (${sectionCode})`,
           instructors: { create: { organizationId, instructorId, roleLabel: "PRIMARY", isPrimary: true } },
@@ -96,7 +98,7 @@ export async function createQuickClass(_previous: { message: string }, form: For
       await tx.auditLog.createMany({
         data: [
           { ...audit, action: "class_section.create", summary: "Created a class with a primary instructor.",
-            metadata: { courseId: selectedCourse.id, departmentId: selectedDepartment?.id ?? null, termId,
+            metadata: { courseId: selectedCourse.id, departmentId: selectedDepartment?.id ?? null, academicYearId, termId,
               createdCourse: !course, createdDepartment: !!selectedDepartment && !existing } },
           { ...audit, action: "class_section.instructor.assign", summary: "Assigned instructor to class section.",
             metadata: { instructorId, roleLabel: "PRIMARY" } },
@@ -110,7 +112,7 @@ export async function createQuickClass(_previous: { message: string }, form: For
     console.error("Class creation failed", { organizationId, campusId, type: error instanceof Error ? error.name : "unknown" })
     return { message: "Could not save the class. Your entries are still here. Refresh the options and try again." }
   }
-  for (const path of ["/admin", "/admin/classes", "/admin/departments"]) {
+  for (const path of ["/admin", "/admin/classes", "/admin/departments", "/admin/academic-calendar"]) {
     revalidatePath(path)
   }
   revalidatePath("/instructor", "layout")

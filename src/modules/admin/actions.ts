@@ -24,6 +24,9 @@ import { adminRoles, canAccessAdminScope, hasSuperAdminRole } from "@/modules/ad
 import { directEnrollmentIssue, enrollmentIdentity, externalStatusFilter, pendingEnrollment } from "@/modules/admin/enrollment-update"
 import { availableStudentWhere } from "@/modules/admin/quick-enrollment-data"
 import { managementInstructorScope } from "@/modules/admin/instructor-scope"
+import {
+  CalendarConflict, datesInYear, deleteCalendarRecord, lockCalendarScope, writeAcademicYear, writeTerm,
+} from "@/modules/admin/calendar-writes"
 import { rosterNavigation } from "@/modules/admin/quick-roster-shared"
 import { canReview } from "@/modules/catalog/rules"
 import { reserveLoginId } from "@/modules/admin/login-availability"
@@ -697,92 +700,26 @@ export async function removeParentStudentRelation(formData: FormData) {
   await revalidateAdmin(`/admin/users/${relation.studentId}`)
 }
 
-const calendarFields = z.object({
-  id: optionalString,
-  organizationId: requiredString,
-  campusId: optionalString,
-  name: requiredString,
-  isActive: checkboxBoolean,
-})
-
-const calendarYear = z.string().regex(/^[1-9]\d{3}$/)
-const academicYearSchema = calendarFields.extend({
-  startsAt: calendarYear,
-  endsAt: calendarYear,
-})
-const termSchema = calendarFields.extend({
-  academicYearId: requiredString,
-  startsAt: z.iso.date(),
-  endsAt: z.iso.date(),
-  sequence: z.coerce.number().int().min(1).max(2147483647),
-})
-
-const calendarUnavailable = "This selection is no longer available. Refresh and check the school and campus."
-const linkedDates = "This record is in use. Keep its school, campus and academic year or create a new record."
+async function refreshCalendar() {
+  await revalidateAdmin("/admin/academic-calendar")
+  revalidatePath("/admin/classes", "layout")
+}
 
 export async function saveAcademicYear(formData: FormData) {
-  const admin = await assertSchoolAdminUserOnly()
-  const parsed = academicYearSchema.safeParse({
-    ...readForm(formData),
-    isActive: formData.get("isActive"),
-  })
-  if (!parsed.success) return { error: "Enter a name, school and two four-digit years." }
-  const { id, startsAt, endsAt, ...scope } = parsed.data
-  if (startsAt > endsAt) return { error: "End year must be the same as or later than start year." }
-  await assertAdminScope(scope)
-  const result = await getPrismaClient().$transaction(async tx => {
-    const where = { ...getScopedWhereForAdmin(admin), id: id ?? undefined }
-    const year = id ? await tx.academicYear.findFirst({ where, include: { _count: true } }) : null
-    if (id && !year) return { error: calendarUnavailable }
-    if (year && (year.organizationId !== scope.organizationId || year.campusId !== scope.campusId)
-      && Object.values(year._count).some(count => count > 0)) return { error: linkedDates }
-    // Keep precise dates on existing years if only the title or status was edited.
-    const data = {
-      ...scope,
-      startsAt: year?.startsAt.getUTCFullYear() === Number(startsAt) ? year.startsAt : new Date(`${startsAt}-01-01T00:00:00Z`),
-      endsAt: year?.endsAt.getUTCFullYear() === Number(endsAt) ? year.endsAt : new Date(`${endsAt}-12-31T00:00:00Z`),
-    }
-    const saved = year
-      ? await tx.academicYear.update({ where: { ...where, id: year.id }, data })
-      : await tx.academicYear.create({ data })
-    return { yearId: saved.id }
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
-  if ("yearId" in result) await revalidateAdmin("/admin/academic-calendar")
+  const result = await writeAcademicYear(await assertSchoolAdminUserOnly(), formData, false)
+  if ("yearId" in result) await refreshCalendar()
+  return result
+}
+
+export async function saveYearWithTerms(formData: FormData) {
+  const result = await writeAcademicYear(await assertSchoolAdminUserOnly(), formData, true)
+  if ("yearId" in result) await refreshCalendar()
   return result
 }
 
 export async function saveTerm(formData: FormData) {
-  const admin = await assertSchoolAdminUserOnly()
-  const parsed = termSchema.safeParse({
-    ...readForm(formData),
-    isActive: formData.get("isActive"),
-  })
-  if (!parsed.success) return { error: "Check the school, year, name, dates and term order." }
-  const { id, startsAt, endsAt, ...values } = parsed.data
-  if (startsAt > endsAt) return { error: "Ends must be on or after the start date." }
-  await assertAdminScope(values)
-  const result = await getPrismaClient().$transaction(async tx => {
-    const where = { ...getScopedWhereForAdmin(admin), id: id ?? undefined }
-    const term = id ? await tx.term.findFirst({ where, include: { _count: true } }) : null
-    if (id && !term) return { error: calendarUnavailable }
-    if (term && (term.organizationId !== values.organizationId || term.campusId !== values.campusId
-      || term.academicYearId !== values.academicYearId)
-      && Object.values(term._count).some(count => count > 0)) return { error: linkedDates }
-
-    const year = await tx.academicYear.findFirst({
-      where: {
-        id: values.academicYearId, organizationId: values.organizationId,
-        OR: [{ campusId: values.campusId }, { campusId: null }],
-      },
-      select: { id: true },
-    })
-    if (!year) return { error: calendarUnavailable }
-    const data = { ...values, startsAt: new Date(startsAt), endsAt: new Date(endsAt) }
-    if (term) await tx.term.update({ where: { ...where, id: term.id }, data })
-    else await tx.term.create({ data })
-    return { yearId: year.id }
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
-  if ("yearId" in result) await revalidateAdmin("/admin/academic-calendar")
+  const result = await writeTerm(await assertSchoolAdminUserOnly(), formData)
+  if ("yearId" in result) await refreshCalendar()
   return result
 }
 
@@ -1046,24 +983,10 @@ export async function deleteAdminEntity(formData: FormData) {
         await revalidateAdmin("/admin/departments")
         break
       }
-      case "academicYear": {
-        const academicYear = await prisma.academicYear.findUniqueOrThrow({
-          where: { id: data.id },
-          select: { id: true, organizationId: true, campusId: true },
-        })
-        await assertAdminScope(academicYear)
-        await prisma.academicYear.delete({ where: { id: academicYear.id } })
-        await revalidateAdmin("/admin/academic-calendar")
-        break
-      }
+      case "academicYear":
       case "term": {
-        const term = await prisma.term.findUniqueOrThrow({
-          where: { id: data.id },
-          select: { id: true, organizationId: true, campusId: true },
-        })
-        await assertAdminScope(term)
-        await prisma.term.delete({ where: { id: term.id } })
-        await revalidateAdmin("/admin/academic-calendar")
+        await deleteCalendarRecord(admin, data.entity, data.id, String(formData.get("expectedUpdatedAt") ?? ""))
+        await refreshCalendar()
         break
       }
       case "gradeLevel": {
@@ -1140,16 +1063,7 @@ export async function deleteAdminEntity(formData: FormData) {
       id: data.id,
       error: error instanceof Error ? error.message : String(error),
     })
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      ["P2003", "P2014"].includes(error.code)
-    ) {
-      redirectTo = withDeleteMessage(returnPath, "deleteError", data.entity)
-    } else if (error instanceof Error) {
-      redirectTo = withDeleteMessage(returnPath, "deleteError", data.entity)
-    } else {
-      redirectTo = withDeleteMessage(returnPath, "deleteError", data.entity)
-    }
+    redirectTo = withDeleteMessage(returnPath, "deleteError", data.entity)
   }
 
   redirect(redirectTo)
@@ -1574,7 +1488,7 @@ export async function reviewResourceDeletionRequest(formData: FormData) {
 }
 
 export async function saveClassSection(formData: FormData) {
-  await requireAdmin()
+  const admin = await requireAdmin()
   const parsed = classSectionSchema.safeParse(readForm(formData))
   if (!parsed.success) {
     redirectWithAdminError(
@@ -1583,111 +1497,111 @@ export async function saveClassSection(formData: FormData) {
     )
   }
 
-  const data = parsed.data
-  const { id, ...rawValues } = data
+  const { id, ...values } = parsed.data
+  const { organizationId, campusId, termId, gradeLevelId, homeroomId } = values
   const formPath = id ? `/admin/classes/${encodeURIComponent(id)}` : "/admin/classes/setup"
-
-  await assertAdminScope(data)
-  const prisma = getPrismaClient()
-  if (id) {
-    const existing = await prisma.classSection.findUniqueOrThrow({
-      where: { id },
-      select: { campusId: true, organizationId: true },
-    })
-    await assertAdminScope(existing)
-    if ((existing.organizationId !== data.organizationId || existing.campusId !== data.campusId) &&
-        await prisma.classSection.count({ where: { id, OR: [
-          { instructors: { some: {} } }, { enrollments: { some: {} } }, { enrollmentRequests: { some: {} } },
-          { sessions: { some: {} } }, { lessons: { some: {} } }, { assignments: { some: {} } },
-          { attendanceSessions: { some: {} } }, { finalGrades: { some: {} } }, { gradeItems: { some: {} } },
-          { quizzes: { some: {} } }, { exams: { some: {} } }, { fileAssets: { some: {} } },
-          { conversations: { some: {} } }, { boards: { some: {} } },
-        ] } })) {
-      redirectWithAdminError(formPath, "This class has linked records. Keep its school and campus or create a new class.")
-    }
-  }
-  const { organizationId, campusId, termId, gradeLevelId, homeroomId } = rawValues
-  const scope = { organizationId, OR: [{ campusId }, { campusId: null }] }
-  const [subject, term, grade, homeroom] = await Promise.all([
-    prisma.course.findFirst({ where: { id: rawValues.courseId, ...scope }, select: { id: true } }),
-    termId ? prisma.term.findFirst({ where: { id: termId, ...scope }, select: { academicYearId: true } }) : null,
-    gradeLevelId ? prisma.gradeLevel.findFirst({ where: { id: gradeLevelId, ...scope }, select: { id: true } }) : null,
-    homeroomId ? prisma.homeroom.findFirst({ where: { id: homeroomId, ...scope }, select: { id: true } }) : null,
-  ])
-  if (!subject || (termId && !term) || (gradeLevelId && !grade) || (homeroomId && !homeroom)) {
-    redirectWithAdminError(formPath, "Choose a subject, term, grade and homeroom from the same school and campus.")
-  }
-  const academicYearId = rawValues.academicYearId ?? term?.academicYearId ??
-    await ensureDefaultAcademicYearForClassSection({ campusId, organizationId })
-  if ((term && term.academicYearId !== academicYearId) ||
-      !await prisma.academicYear.findFirst({ where: { id: academicYearId, ...scope }, select: { id: true } })) {
-    redirectWithAdminError(formPath, "Choose an academic year that matches the term and campus.")
-  }
-  const values = { ...rawValues, academicYearId }
-
-  let redirectTo = "/admin/classes"
+  const target = { organizationId, campusId }
+  let savedId: string
   try {
-    const classSection = id
-      ? await prisma.classSection.update({
-          where: { id },
-          data: values,
-          select: { id: true },
+    savedId = await getPrismaClient().$transaction(async tx => {
+      const scopedWhere = { ...getScopedWhereForAdmin(admin), id: id ?? undefined }
+      const source = id ? await tx.classSection.findFirst({
+        where: scopedWhere, select: { organizationId: true, campusId: true, updatedAt: true },
+      }) : null
+      if (id && !source) throw new CalendarConflict("This class is no longer available.")
+      await lockCalendarScope(tx, admin, target, source)
+      if (id && source) {
+        await tx.$queryRaw`SELECT "id" FROM "ClassSection" WHERE "id" = ${id} FOR UPDATE`
+        const existing = await tx.classSection.findFirst({
+          where: scopedWhere,
+          select: { academicYearId: true, termId: true, updatedAt: true, _count: true },
         })
-      : await prisma.classSection.create({
-          data: values,
-          select: { id: true },
-        })
-    await revalidateAdmin("/admin/classes")
-    await revalidateAdmin(`/admin/classes/${classSection.id}`)
-    redirectTo = `/admin/classes/${classSection.id}`
+        if (!existing || existing.updatedAt.getTime() !== source.updatedAt.getTime()) {
+          throw new CalendarConflict("This class changed. Refresh and check it before saving.")
+        }
+        if ((source.organizationId !== organizationId || source.campusId !== campusId) &&
+            Object.values(existing._count).some(count => count > 0)) {
+          throw new CalendarConflict("This class has linked records. Keep its school and campus or create a new class.")
+        }
+        const links = existing._count
+        if ((links.gradeItems || links.gradeCategories || links.sessions || links.finalGrades) &&
+            (existing.termId !== termId || existing.academicYearId !== values.academicYearId)) {
+          throw new CalendarConflict("Keep the current year and term. This class already has sessions or grading records.")
+        }
+      }
+      const scope = { organizationId, OR: [{ campusId }, { campusId: null }] }
+      const [subject, term, grade, homeroom] = await Promise.all([
+        tx.course.findFirst({ where: { id: values.courseId, ...scope }, select: { id: true } }),
+        termId ? tx.term.findFirst({ where: { id: termId, ...scope } }) : null,
+        gradeLevelId ? tx.gradeLevel.findFirst({ where: { id: gradeLevelId, ...scope }, select: { academicYearId: true } }) : null,
+        homeroomId ? tx.homeroom.findFirst({ where: { id: homeroomId, ...scope }, select: { academicYearId: true } }) : null,
+      ])
+      if (!subject || (termId && !term) || (gradeLevelId && !grade) || (homeroomId && !homeroom)) {
+        throw new CalendarConflict("Choose a subject, term, grade and homeroom from the same school and campus.")
+      }
+      const academicYearId = values.academicYearId ?? term?.academicYearId ??
+        await ensureDefaultAcademicYearForClassSection(tx, target, admin.id)
+      const year = await tx.academicYear.findFirst({ where: { id: academicYearId, ...scope } })
+      if (!year || (term && (term.academicYearId !== year.id || !datesInYear(term, year)))) {
+        throw new CalendarConflict("Choose an academic year that matches the term and campus.")
+      }
+      if ((grade?.academicYearId && grade.academicYearId !== year.id) ||
+          (homeroom && homeroom.academicYearId !== year.id)) {
+        throw new CalendarConflict("Choose a grade and homeroom from this academic year.")
+      }
+      const data = { ...values, academicYearId }
+      const saved = id
+        ? await tx.classSection.update({ where: { id }, data, select: { id: true } })
+        : await tx.classSection.create({ data, select: { id: true } })
+      await tx.auditLog.create({ data: {
+        ...target, actorUserId: admin.id, entityType: "ClassSection", entityId: saved.id,
+        action: id ? "class_section.update" : "class_section.create",
+        summary: id ? "Updated class settings." : "Created class.",
+        metadata: { academicYearId, termId, courseId: values.courseId },
+      } })
+      return saved.id
+    }, { timeout: 15000 })
   } catch (error) {
-    console.error("Class section save failed", {
-      id,
-      organizationId: rawValues.organizationId,
-      campusId: rawValues.campusId,
-      courseId: rawValues.courseId,
-      error: error instanceof Error ? error.message : String(error),
-    })
+    if (error instanceof CalendarConflict) redirectWithAdminError(formPath, error.message)
+    console.error("Class section save failed", { id, organizationId, campusId, type: error instanceof Error ? error.name : "unknown" })
     redirectWithAdminError(
       formPath,
       "Class could not be saved. Check the school, campus, subject and academic year."
     )
   }
-
-  redirect(redirectTo)
+  await revalidateAdmin("/admin/classes")
+  await revalidateAdmin(`/admin/classes/${savedId}`)
+  revalidatePath("/admin/academic-calendar")
+  redirect(`/admin/classes/${savedId}`)
 }
 
-async function ensureDefaultAcademicYearForClassSection({
-  campusId,
-  organizationId,
-}: {
-  campusId: string | null
-  organizationId: string
-}) {
-  const prisma = getPrismaClient()
-  const existing = await prisma.academicYear.findFirst({
-    where: {
-      organizationId,
-      OR: [{ campusId }, { campusId: null }],
-    },
-    orderBy: { startsAt: "desc" },
-    select: { id: true },
+async function ensureDefaultAcademicYearForClassSection(
+  tx: Prisma.TransactionClient,
+  scope: { campusId: string | null; organizationId: string },
+  actorUserId: string,
+) {
+  const choices = await tx.academicYear.findMany({
+    where: { organizationId: scope.organizationId, OR: [{ campusId: scope.campusId }, { campusId: null }] },
+    select: { id: true }, take: 2,
   })
 
-  if (existing) return existing.id
+  if (choices.length > 1) throw new CalendarConflict("Choose an academic year for this class.")
+  if (choices.length === 1) return choices[0].id
 
-  const year = new Date().getFullYear()
-  const created = await prisma.academicYear.create({
+  const year = new Date().getUTCFullYear()
+  const created = await tx.academicYear.create({
     data: {
-      organizationId,
-      campusId,
+      ...scope,
       name: `${year}`,
       startsAt: new Date(`${year}-01-01T00:00:00.000Z`),
       endsAt: new Date(`${year}-12-31T00:00:00.000Z`),
     },
     select: { id: true },
   })
-
+  await tx.auditLog.create({ data: {
+    ...scope, actorUserId, entityType: "AcademicYear", entityId: created.id,
+    action: "academic_year.create", summary: "Created default academic year for class.",
+  } })
   return created.id
 }
 

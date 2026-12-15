@@ -13,6 +13,7 @@ import {
   saveHomeroom,
 } from "@/modules/admin/actions"
 import { ClassSectionClientForm } from "@/modules/admin/class-section-form"
+import { datesInYear } from "@/modules/admin/calendar-writes"
 import { ConfirmRemoval } from "@/modules/admin/delete-button"
 import { SearchableSelect } from "@/modules/admin/searchable-select"
 import { CampusEnrollmentDialog } from "@/modules/admin/campus-enrollment-dialog"
@@ -44,9 +45,10 @@ export function ClassSectionForm({
   initialOrganizationId?: string
   initialCourseId?: string
 }) {
-  const termYears = new Map(data.terms.map(term => [term.id, term.academicYearId]))
+  const years = new Map(data.academicYears.map(year => [year.id, year]))
+  const terms = new Map<string, NonNullable<ClassSection["term"]>>(data.terms.map(term => [term.id, term]))
   const departmentNames = new Map(data.departments.map(department => [department.id, department.name]))
-  if (section?.term) termYears.set(section.term.id, section.term.academicYearId)
+  if (section?.term) terms.set(section.term.id, section.term)
   const sectionValue = section
     ? {
         academicYearId: section.academicYearId,
@@ -92,10 +94,12 @@ export function ClassSectionForm({
         allowSchoolWide: canAccessAdminScope(data.user.roleAssignments, { organizationId: option.id, campusId: null }),
       }))}
       section={sectionValue}
-      termOptions={data.termOptions.map(option => ({
-        ...option,
-        academicYearId: termYears.get(option.id),
-      }))}
+      termOptions={data.termOptions.flatMap(option => {
+        const term = terms.get(option.id)
+        const year = term && years.get(term.academicYearId)
+        return term && year && datesInYear(term, year)
+          ? [{ ...option, academicYearId: term.academicYearId }] : []
+      })}
     />
   )
 }

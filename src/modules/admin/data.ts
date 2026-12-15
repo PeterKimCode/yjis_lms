@@ -274,12 +274,14 @@ export async function getAcademicSetupOptions(forClassId?: string, context: Admi
       label: gradeLevel.name,
       organizationId: gradeLevel.organizationId,
       campusId: gradeLevel.campusId,
+      academicYearId: gradeLevel.academicYearId,
     })),
     homeroomOptions: homerooms.map((homeroom) => ({
       id: homeroom.id,
       label: homeroom.name,
       organizationId: homeroom.organizationId,
       campusId: homeroom.campusId,
+      academicYearId: homeroom.academicYearId,
     })),
     departmentOptions: departments.map((department) => ({
       id: department.id,
@@ -342,17 +344,17 @@ export async function getClassSectionDetailForAdmin(classSectionId: string) {
   const { gradeLevelId, homeroomId } = classSection
   if (gradeLevelId && !admin.gradeLevelOptions.some(g => g.id === gradeLevelId)) {
     const grade = await db.gradeLevel.findFirst({
-      where: { id: gradeLevelId, organizationId, campusId: null }, select: { id: true, name: true },
+      where: { id: gradeLevelId, organizationId, campusId: null }, select: { id: true, name: true, academicYearId: true },
     })
     if (grade) editor.gradeLevelOptions = [...admin.gradeLevelOptions,
-      { id: grade.id, label: grade.name, organizationId, campusId: null }]
+      { id: grade.id, label: grade.name, organizationId, campusId: null, academicYearId: grade.academicYearId }]
   }
   if (homeroomId && !admin.homeroomOptions.some(h => h.id === homeroomId)) {
     const room = await db.homeroom.findFirst({
-      where: { id: homeroomId, organizationId, campusId: null }, select: { id: true, name: true },
+      where: { id: homeroomId, organizationId, campusId: null }, select: { id: true, name: true, academicYearId: true },
     })
     if (room) editor.homeroomOptions = [...admin.homeroomOptions,
-      { id: room.id, label: room.name, organizationId, campusId: null }]
+      { id: room.id, label: room.name, organizationId, campusId: null, academicYearId: room.academicYearId }]
   }
   return { ...admin, classSection, editor }
 }

@@ -57,11 +57,11 @@ export function ClassSectionClientForm({
   academicYearOptions: ScopedOption[]
   campusOptions: ScopedOption[]
   courseOptions: CourseOption[]
-  gradeLevelOptions: ScopedOption[]
-  homeroomOptions: ScopedOption[]
+  gradeLevelOptions: (ScopedOption & { academicYearId: string | null })[]
+  homeroomOptions: (ScopedOption & { academicYearId: string })[]
   organizationOptions: (SelectOption & { allowSchoolWide: boolean })[]
   section?: ClassSectionFormValue
-  termOptions: (ScopedOption & { academicYearId?: string })[]
+  termOptions: (ScopedOption & { academicYearId: string })[]
 }) {
   const initialCourse = courseOptions.find((course) => course.id === section?.courseId)
   const [organizationId, setOrganizationId] = useState(
@@ -92,10 +92,12 @@ export function ClassSectionClientForm({
     (!item.campusId || item.campusId === campusId)
   const scopedCourseOptions = courseOptions.filter(inScope)
   const scopedAcademicYearOptions = academicYearOptions.filter(inScope)
-  const academicYearId = yearChoice || scopedAcademicYearOptions[0]?.id || ""
-  const scopedTermOptions = termOptions.filter(item => inScope(item) && item.academicYearId === academicYearId)
-  const scopedGradeLevelOptions = gradeLevelOptions.filter(inScope)
-  const scopedHomeroomOptions = homeroomOptions.filter(inScope)
+  const academicYearId = yearChoice || (scopedAcademicYearOptions.length === 1 ? scopedAcademicYearOptions[0].id : "")
+  const inYear = (item: ScopedOption & { academicYearId: string | null }) =>
+    inScope(item) && (item.academicYearId === null || item.academicYearId === academicYearId)
+  const scopedTermOptions = termOptions.filter(inYear)
+  const scopedGradeLevelOptions = gradeLevelOptions.filter(inYear)
+  const scopedHomeroomOptions = homeroomOptions.filter(inYear)
 
   // Keep linked IDs until the user explicitly resolves a stale or out-of-scope choice.
   // A browser otherwise selects the first available option and silently clears data.
@@ -132,6 +134,7 @@ export function ClassSectionClientForm({
         <input name="id" type="hidden" value={section?.id ?? ""} />
         {blocked && <p role="alert" id="class-scope-warning" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
           {badTerm && "The selected term does not match this school, campus or academic year. "}
+          {(badGrade || badHomeroom) && "Check that the grade level and homeroom match this school, campus and academic year. "}
           Choose a valid value for each field marked “Check” before saving. Choose None to clear an optional field.
         </p>}
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -175,7 +178,8 @@ export function ClassSectionClientForm({
             value={academicYearId}
             onChange={setYearChoice}
             invalid={badYear}
-            empty={scopedAcademicYearOptions.length ? null : "Use default academic year"}
+            required={scopedAcademicYearOptions.length > 0}
+            empty={scopedAcademicYearOptions.length ? "Choose academic year" : "Use default academic year"}
           />
           <ClassChoice
             label="Term"

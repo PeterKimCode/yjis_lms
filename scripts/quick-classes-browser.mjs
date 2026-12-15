@@ -44,12 +44,18 @@ async function checkWidths(page) {
 
 try {
   const admin = await signIn("super.admin@demo.local", 1440)
+  const chooseSeedTerm = async () => {
+    const year = admin.locator("#year option").filter({ hasText: /^2026[-–]2027( · Demo Campus)?$/ })
+    await admin.selectOption("#year", await year.getAttribute("value"))
+    const spring = admin.locator("#term option").filter({ hasText: /^2026 Spring/ })
+    await admin.selectOption("#term", await spring.getAttribute("value"))
+  }
   await visit(admin, "/admin/classes/new")
   await admin.selectOption("#site", { label: "Demo Campus" })
   await admin.fill("#department", `상담학과 ${run}`)
   await admin.fill("#subject", title)
   await admin.selectOption("#teacher", { label: "Demo Instructor" })
-  if (!await admin.inputValue("#term")) await admin.selectOption("#term", { index: 1 })
+  await chooseSeedTerm()
   await button(admin, "Class options").click()
   await admin.fill("#capacity", "2")
   await button(admin, "Apply").click()
@@ -203,6 +209,12 @@ try {
   await classLink(school, `Create class for ${subject}`).click()
   await school.waitForURL("**/classes/setup?*")
   assert.equal(await school.inputValue('[name="name"]'), subject)
+  const detailedYear = school.locator('select[name="academicYearId"]')
+  if (await detailedYear.locator('option:not([value=""])').count() > 1) {
+    assert.equal(await detailedYear.inputValue(), "")
+    assert.equal(await detailedYear.evaluate(el => el.validity.valueMissing), true)
+    await detailedYear.selectOption({ label: "2026" })
+  }
   await checkWidths(school)
   await button(school, "Save").click()
   await button(school, "Assign").waitFor()
@@ -266,7 +278,7 @@ try {
     await visit(admin, "/admin/classes/new")
     await admin.selectOption("#site", { label: "Demo Campus" })
     await admin.selectOption("#teacher", { label: teacher })
-    if (!await admin.inputValue("#term")) await admin.selectOption("#term", { index: 1 })
+    await chooseSeedTerm()
   }
   const courseId = () => admin.inputValue('[name="courseId"]')
   const another = `목회학과 ${run}`
@@ -305,8 +317,53 @@ try {
   await admin.fill("#department", "")
   assert.equal(await courseId(), "")
   assert.equal(await admin.inputValue("#subject"), title)
+
+  // Adding a term from a partially completed class must keep the draft.
+  // Use the disposable seed year (2026-03-01 through 2027-02-28).
+  const organizationId = await admin.inputValue("#school")
+  const campusId = await admin.inputValue("#site")
+  const yearId = await admin.inputValue("#year")
+  const teacherId = await admin.inputValue("#teacher")
+  const newTitle = `Calendar class ${run}`
+  const termName = `Fall ${run}`
+  assert.ok(yearId && teacherId)
+  await admin.selectOption("#year", "")
+  assert.equal(await admin.inputValue("#term"), "")
+  assert.ok(await admin.isDisabled("#term"))
+  await admin.selectOption("#year", yearId)
+  await admin.fill("#department", another)
+  await admin.fill("#subject", newTitle)
+  await button(admin, "Add term").click()
+  const editor = admin.getByRole("dialog", { name: "Add term" })
+  assert.equal(await editor.locator('[name="organizationId"]').inputValue(), organizationId)
+  assert.equal(await editor.locator('[name="campusId"]').inputValue(), campusId)
+  assert.equal(await editor.locator('[name="academicYearId"]').inputValue(), yearId)
+  await editor.locator('[name="name"]').fill(termName)
+  await editor.locator('[name="startsAt"]').fill("2026-09-01")
+  await editor.locator('[name="endsAt"]').fill("2026-12-31")
+  await checkWidths(admin)
+  await button(editor, "Save term").click()
+  await main(admin).getByText(`${termName} saved and selected.`, { exact: true }).waitFor()
+  const termId = await admin.inputValue("#term")
+  assert.ok(termId)
+  assert.match(await admin.locator("#term option:checked").innerText(), new RegExp(termName))
+  assert.equal(await admin.inputValue("#department"), another)
+  assert.equal(await admin.inputValue("#subject"), newTitle)
+  assert.equal(await admin.inputValue("#teacher"), teacherId)
+  assert.equal(await admin.inputValue("#year"), yearId)
+  await button(admin, "Create class").click()
+  await admin.waitForURL("**/admin/classes?created=*")
+  const classId = new URL(admin.url()).searchParams.get("created")
+  await visit(admin, `/admin/classes/${classId}`)
+  await main(admin).getByText(termName, { exact: false }).first().waitFor()
+
+  const calendarLink = new URLSearchParams({ organizationId, campusId, yearId, termId })
+  await visit(admin, `/admin/classes/new?${calendarLink}`)
+  for (const [field, value] of Object.entries({ school: organizationId, site: campusId, year: yearId, term: termId })) {
+    assert.equal(await admin.inputValue(`#${field}`), value)
+  }
   assert.deepEqual(errors, [])
-  console.log("Classes, subject editing, copy, assignment, legacy URLs, enrollment and both class lists passed.")
+  console.log("Classes, subject editing, copy, assignment, legacy URLs, enrollment, both class lists and inline term setup passed.")
 } finally {
   await browser.close()
 }
